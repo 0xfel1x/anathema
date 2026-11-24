@@ -317,7 +317,7 @@ def main():
         for sg in m.segs:
             lc = sg["lc"]
             if sg["name"] == "__LINKEDIT":
-                struct.pack_into("<QQQQ", hdr, lc + 24, load + size, 0, 0, 0)
+                struct.pack_into("<QQQQ", hdr, lc + 24, load + e["size"], 0, 0, 0)
                 continue
             struct.pack_into("<Q", hdr, lc + 24, sg["vm"] + load)
         for sc in m.sects:
@@ -330,7 +330,7 @@ def main():
         e["kmod"] = (kv + load) if kv is not None else 0
         if kv is not None:
             hdr_size = 32 + struct.unpack_from("<I", m.d, 20)[0]
-            struct.pack_into("<QQQ", hdr, kv + 156, load, size, hdr_size)
+            struct.pack_into("<QQQ", hdr, kv + 156, load, e["size"], hdr_size)
             if e["bid"] in a.no_start:
                 struct.pack_into("<QQ", hdr, kv + 180, 0, 0)
 
