@@ -1,20 +1,21 @@
-GIVE THIS TO YOUR AI  (anathema contributor brief, written 2026-11-27)
+GIVE THIS TO YOUR AI  (anathema contributor brief, updated 2026-11-29)
 
 Paste this whole file to your AI assistant before it touches the repo. It is short on purpose.
 
 1. WHAT ANATHEMA IS
 Anathema starts Apple's real Intel macOS 27 kernel (xnu-13432.41.4, build 26B131) from our own UEFI loader, with no OpenCore, then runs Apple's real macOS 26 recovery userspace on top. Goal: reach the macOS installer screen on a regular PC. It is native x86 Darwin. There is no ARM translation and no VM underneath. (Stela and stambha are different projects: ARM to x86 translation.)
 Repo: https://github.com/riftaway7-code/anathema   Ideas: https://github.com/riftaway7-code/anathema-ideas   Discord: https://discord.gg/ZSQxYC8RT7
-Read README.md, FAQ.md, CONTRIBUTING.md and TODO.md in the repo first. They are accurate and kept current.
+Read README.md, ARCHITECTURE.md, FAQ.md, CONTRIBUTING.md and TODO.md in the repo first. They are kept current.
 
 2. HONEST STATUS
-Not working yet: it does NOT reach the installer. Do not write docs, PRs or messages that say it boots macOS.
-Works in QEMU and partly on real hardware (Ryzen + B550): loader, kernel, kexts, launchd and the recovery userspace start. The remaining blockers are in the sandbox / launch services layer, then graphics, then USB keyboard and mouse. The repo contains no Apple software. Tools download what they need.
+Not working yet: it does NOT reach the installer on real hardware. Do not write docs, PRs or messages that say it boots macOS.
+In QEMU, the loader, kernel, kexts, launchd, recovery userspace, and WindowServer start and stay up, reaching the "connect a keyboard or mouse" setup screen (with `lifs` and `IONDRVSupport`). On real hardware (AMD Ryzen + B550), the kernel and launchd boot, but WindowServer `posix_spawn` fails with `ENOENT`. Remaining blockers: WindowServer on real hardware, USB keyboard and mouse (HID) in recovery, NVIDIA graphics on real hardware, and the installer app. The repo contains no Apple software. Tools download what they need.
 
 3. HOW THE PIECES FIT
 UEFI firmware -> crates/anathema-xboot (loader) -> macOS 27 kernel -> our kext collection -> Apple launchd, dyld, recovery.
 - The loader builds boot_args and a device tree, loads the kernel and a kext collection, applies a short list of verified byte patches (each patch checks the expected bytes first and says why), and installs small stand-ins for things we cannot run: trust cache, AMFI, sandbox, quarantine.
-- tools/kcbuild.py links Apple's Intel kexts into one block. It can resolve missing symbols to our own stand-in functions.
+- `crates/anathema-kc` (and `tools/kcbuild.py`) links Apple's Intel kexts into `xkc.bin`. It can resolve missing symbols to our own stand-in functions.
+- `crates/anathema-setup` prepares KDKs, `xkc.bin`, and the `anathema-xboot` ESP; `crates/anathema-test` runs unit tests and automated QEMU boot checks.
 - The kernel is version 27 but the userspace is version 26. Many bugs are that mismatch. Check it first when something behaves strangely.
 
 4. HARD-WON FACTS (save yourself days)
