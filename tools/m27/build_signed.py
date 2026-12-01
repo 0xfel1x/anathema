@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Overlay tar of the Tahoe stand-ins whose imports were patched weak, re-signed ad hoc (entitlements kept):
-the patched bytes no longer match Apple's page hashes and the kernel kills the process on page-in."""
-import os, io, stat, subprocess, sys, tarfile, tempfile
+"""Overlay tar of the Tahoe stand-ins that had to be changed, re-signed ad hoc with Apple's identifier and
+entitlements (the changed bytes no longer match Apple's page hashes and the kernel kills the process on page-in):
+  - imports missing from 27 patched weak
+  - "Dont Steal Mac OS X" protected segments (loginwindow, SystemUIServer, mds) decrypted, since this kernel
+    has no DSMOS kext to register a text crypter and load_segment fails the exec with LOAD_FAILURE"""
+import os, io, stat, struct, subprocess, sys, tarfile, tempfile
 import machox
 
 W = os.path.dirname(os.path.abspath(__file__))
@@ -17,6 +20,26 @@ def owner_of(rel):
         except OSError:
             pass
     return None
+
+
+def protected(thin):
+    """True if a thin x86_64 Mach-O has an SG_PROTECTED_VERSION_1 segment"""
+    ncmds, = struct.unpack_from('<I', thin, 16)
+    off = 32
+    for _ in range(ncmds):
+        cmd, cs = struct.unpack_from('<II', thin, off)
+        if cmd == 0x19 and struct.unpack_from('<I', thin, off + 68)[0] & 8:
+            return True
+        off += cs
+    return False
+
+
+def undsmos(thin, tmp):
+    """decrypt the protected segments with ./dsmos (Blowfish-CBC with the SMC OS key, as the DSMOS kext does)"""
+    a, b = os.path.join(tmp, 'prot'), os.path.join(tmp, 'clear')
+    open(a, 'wb').write(thin)
+    subprocess.run([os.path.join(W, 'dsmos'), a, b], check=True, capture_output=True)
+    return open(b, 'rb').read()
 
 
 def identity(thin, tmp):
@@ -53,14 +76,18 @@ def main():
                 if t is None:
                     continue
                 missing = {s for s, weak in machox.imports(t).items() if not weak and s not in exports}
-                if not missing:
+                prot = protected(t)
+                if not missing and not prot:
                     continue
                 rel = os.path.relpath(a, src)
                 dst = rel[len(TPL):] if rel.startswith(TPL) else rel
                 # read the identifier and entitlements from Apple's signature before weakening: once the
                 # bytes change the signature no longer validates and codesign cannot preserve them
                 ident, ents = identity(t, tmp)
-                t, _c = machox.weaken(t, missing)
+                if prot:
+                    t = undsmos(t, tmp)
+                if missing:
+                    t, _c = machox.weaken(t, missing)
                 p = os.path.join(tmp, 'bin')
                 open(p, 'wb').write(t)
                 cmd = ['codesign', '-f', '-s', '-', '-i', ident or os.path.basename(dst)]
