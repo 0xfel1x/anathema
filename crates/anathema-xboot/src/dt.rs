@@ -38,6 +38,35 @@ pub fn format_guid(g: &[u8; 16]) -> Vec<u8> {
     name
 }
 
+/// EFI device-properties blob (the format Apple firmware and OpenCore pass in /efi/device-properties) that marks
+/// the PCI display at PciRoot(0x0)/Pci(0x1,0x0), QEMU's -vga std slot, as the boot display. Without
+/// AAPL,boot-display IONDRVFramebuffer does not treat the device as the console and no framebuffer comes up.
+pub fn boot_display_device_properties() -> Vec<u8> {
+    let mut dp = Vec::new();
+    dp.extend_from_slice(&[0x02, 0x01, 12, 0]);
+    dp.extend_from_slice(&0x0a03_41d0u32.to_le_bytes());
+    dp.extend_from_slice(&0u32.to_le_bytes());
+    dp.extend_from_slice(&[0x01, 0x01, 6, 0, 0x00, 0x01]);
+    dp.extend_from_slice(&[0x7f, 0xff, 4, 0]);
+    let mut prop = Vec::new();
+    let name: Vec<u8> = "AAPL,boot-display\0".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+    prop.extend_from_slice(&((name.len() + 4) as u32).to_le_bytes());
+    prop.extend_from_slice(&name);
+    prop.extend_from_slice(&8u32.to_le_bytes());
+    prop.extend_from_slice(&1u32.to_le_bytes());
+    let mut nodeb = Vec::new();
+    nodeb.extend_from_slice(&((8 + dp.len() + prop.len()) as u32).to_le_bytes());
+    nodeb.extend_from_slice(&1u32.to_le_bytes());
+    nodeb.extend_from_slice(&dp);
+    nodeb.extend_from_slice(&prop);
+    let mut out = Vec::new();
+    out.extend_from_slice(&((12 + nodeb.len()) as u32).to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&nodeb);
+    out
+}
+
 /// Builds the minimal x86-64 macOS DeviceTree from seed, system ID, and EFI configuration tables.
 pub fn build_device_tree(
     random_seed: &[u8; 64],
@@ -65,7 +94,8 @@ pub fn build_device_tree(
         cfg_nodes.push(node(&[("name", &name), ("guid", g), ("table", &tb)], &[]));
     }
     let cfg_table = node(&[("name", b"configuration-table\0")], &cfg_nodes);
-    let efi = node(&[("name", b"efi\0")], &[platform, cfg_table]);
+    let devprops = boot_display_device_properties();
+    let efi = node(&[("name", b"efi\0"), ("device-properties", &devprops)], &[platform, cfg_table]);
     let options = node(&[("name", b"options\0"), ("platform-uuid", sysid)], &[]);
     node(
         &[
