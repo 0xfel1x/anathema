@@ -770,7 +770,7 @@ mod uefi_app {
             if have_kext {
                 install_kc(&kext_blob);
             }
-            if want_amd_patch {
+            if want_amd_patch && is_amd {
                 install_amd_cpuid_spoof();
             }
             if tsc_ratio != 0 {
@@ -807,6 +807,15 @@ mod uefi_app {
                 if want_amd_patch { AMD_PATCHES } else { empty },
             ];
             for pt in lists.iter().flat_map(|l| l.iter()) {
+                // on an intel cpu (a kvm guest with no intel power-management msrs) the amd set is wanted for its
+                // msr patches, but the "1 thread per package" topology patches break cpu_topology_sort there
+                if !is_amd
+                    && core::ptr::eq(*lists.last().unwrap(), AMD_PATCHES)
+                    && AMD_PATCHES.iter().any(|a| core::ptr::eq(a, pt))
+                    && !(pt.why.contains("msr") || pt.why.contains("xcpm"))
+                {
+                    continue;
+                }
                 let dst = core::slice::from_raw_parts_mut((pt.va - KBASE) as *mut u8, pt.expect.len());
                 match apply_patch_in_buf(dst, pt.va, pt) {
                     PatchOutcome::Applied => {
