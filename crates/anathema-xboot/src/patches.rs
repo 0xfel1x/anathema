@@ -406,11 +406,43 @@ pub fn patch_jmp_rel32(
 }
 
 /// Relocates the `xcp2.bin` placeholder with `cp_store_va`.
-pub fn prepare_commpage_enter_blob(blob: &[u8], cp_store_va: u64) -> Option<Vec<u8>> {
+/// A fixed-size copy of a stub blob. The install steps run after ExitBootServices, when the UEFI pool allocator
+/// is gone, so they must not allocate.
+#[derive(Clone, Copy)]
+pub struct Blob {
+    buf: [u8; 0x800],
+    len: usize,
+}
+
+impl Blob {
+    fn copy_of(src: &[u8]) -> Option<Self> {
+        if src.len() > 0x800 {
+            return None;
+        }
+        let mut buf = [0u8; 0x800];
+        buf[..src.len()].copy_from_slice(src);
+        Some(Blob { buf, len: src.len() })
+    }
+}
+
+impl core::ops::Deref for Blob {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.buf[..self.len]
+    }
+}
+
+impl core::ops::DerefMut for Blob {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        &mut self.buf[..self.len]
+    }
+}
+
+pub fn prepare_commpage_enter_blob(blob: &[u8], cp_store_va: u64) -> Option<Blob> {
     if cp_store_va == 0 || blob.len() < 0x40 || blob.len() > 0x3c0 {
         return None;
     }
-    let mut code = blob.to_vec();
+    let mut code = Blob::copy_of(blob)?;
     let ph = 0x1122_3344_5566_7788u64.to_le_bytes();
     let mut i = 0;
     while i + 8 <= code.len() {
@@ -425,11 +457,11 @@ pub fn prepare_commpage_enter_blob(blob: &[u8], cp_store_va: u64) -> Option<Vec<
 }
 
 /// Relocates the `xcp3.bin` placeholder with `sbx_va`.
-pub fn prepare_loadkexts_blob(blob: &[u8], cp_store_va: u64, sbx_va: u64) -> Option<Vec<u8>> {
+pub fn prepare_loadkexts_blob(blob: &[u8], cp_store_va: u64, sbx_va: u64) -> Option<Blob> {
     if cp_store_va == 0 || blob.len() < 0x40 || blob.len() > 0x700 {
         return None;
     }
-    let mut buf = blob.to_vec();
+    let mut buf = Blob::copy_of(blob)?;
     let ph = 0xaabb_ccdd_eeff_1122u64.to_le_bytes();
     let mut i = 0;
     while i + 8 <= buf.len() {
@@ -491,12 +523,12 @@ pub fn relocate_marker_cave(
     fb_base: u64,
     fb_stride: u64,
     log_pa: u64,
-) -> Option<Vec<u8>> {
+) -> Option<Blob> {
     let clen = raw_cave.len();
     if clen > 160 {
         return None;
     }
-    let mut buf = raw_cave.to_vec();
+    let mut buf = Blob::copy_of(raw_cave)?;
     let mut i = 0;
     while i + 4 <= clen {
         let v4 = u32::from_le_bytes([buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]);
