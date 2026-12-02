@@ -65,3 +65,18 @@ from the other KDK), works the same.
 - ff7: m27diag.sh now runs `run.sh` from a FAT disk labelled ANXCMD (file ANXCMD.TXT present) attached at boot
   and echoes its output to serial as `m27run:` lines, so a new probe is one boot instead of a fix pass.
   `cmd.sh RUNSCRIPT TAG STICK EXTRA` builds that disk and boots.
+
+## Later the same night
+
+- `kext/AnathemaGA.cpp` here adds a 60 Hz `thread_call` that calls `IOAccelDisplayPipe::signalVBLInterrupt`
+  (what a GPU's VBL interrupt handler does; it runs queued transactions and wakes VBL waiters).
+  IOAccelDisplayPipe vtable: 271 enableVBLInterrupt, 272 disableVBLInterrupt, 273 enableTransactionInterrupt,
+  274 disableTransactionInterrupt, 276-279 validate/perform/isComplete/submit, 283 beginTransaction. Ticks run
+  (`anathema-dp: vbl tick`), no panic, but still no transaction is ever begun.
+- loginwindow is why nothing is drawn: it starts ("Login Window Application Started", WindowServer connection
+  made, finishLaunching, user list loading; two minutes late because LaunchServices is seeding), then for
+  minutes only logs "No windows open yet". Its one display error at startup:
+  `[com.apple.SkyLight:default] Error deserializing display system state`. The SkyLight client in loginwindow
+  cannot parse the display state WindowServer publishes, sees no screen, opens no window, so the compositor has
+  nothing to present. Next: find that deserializer in SkyLight (x86_64 cache) and what in our display's state
+  it rejects (no EDID / vendor / product from the IONDRV display? the AGDC 0x2001 answer?).

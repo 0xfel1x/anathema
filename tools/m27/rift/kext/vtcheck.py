@@ -18,7 +18,7 @@ def slots(path, vt, n=None):
     for i in range(nsy):
         nm, t, de, v = m.sym_at(i)
         if (t & 0x0e) == 0x0e:
-            byaddr.setdefault(v, nm)
+            if nm.startswith("__Z") and v not in byaddr: byaddr[v] = nm
             byname[nm] = v
     if vt not in byname:
         return None
