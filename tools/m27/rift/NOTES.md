@@ -124,3 +124,19 @@ from the other KDK), works the same.
   `CGWindowListCopyWindowInfo` lists 5 windows, among them a full-screen on-screen "Installer Progress"
   window (layer 994). The screen still shows the boot console: the composited frame never reaches the
   display (no IOAccelDisplayPipe transaction). That is the next and last step for a picture.
+
+## 2026-12-02 morning: kext changes (rift/AnathemaGA.cpp, stick backup E:\stickcopy\m27\stick_m27t4good.img)
+
+- `new2DContext`: WindowServer opens a 2D context (`newUserClient` type 2) and failed with 0xe00002be while it
+  returned NULL. `IOAccel2DContext2` is abstract (metaclass alloc returns NULL), so `Ana2DContext` subclasses it
+  (0x1100 bytes, parent IOAccelContext2) with blitCopy/blitFill (slots 360/361, the only pure virtuals) as
+  no-ops, exactly what AppleParavirtGPU's AppleParavirt2DContext does.
+- GPU task: `IOAccelTask::allocate` reads `task+0x168[map type]`, the IORangeAllocator for that GPU address
+  space; with `init(..., 0, nullptr)` it was NULL and the first IOAccelMemoryMap panicked (page fault at
+  IOAcceleratorFamily2+0x392ee). Now one allocator over 1 TiB with page 0 reserved, like AppleParavirtTask::init.
+- `shapeSurface` / `submitSwapCopy` return success. `MPHWCopyPixels` (the only IOAccelSurface user) is a one-time
+  copy of the boot framebuffer (the surface is shaped 1280x800 then shrunk to 1x1); with the surface path
+  working the screen turns black once (the console is gone), nothing else. `newSurface` returning NULL (as the
+  paravirt GPU does) does not move WindowServer onto the display pipe; the console just stays.
+- Display wrangler CurrentPowerState 4 (on). `sample WindowServer`: main thread and CA render server idle in
+  mach_msg; WindowServer never begins a display transaction.
