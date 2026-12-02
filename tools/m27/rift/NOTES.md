@@ -80,3 +80,8 @@ from the other KDK), works the same.
   cannot parse the display state WindowServer publishes, sees no screen, opens no window, so the compositor has
   nothing to present. Next: find that deserializer in SkyLight (x86_64 cache) and what in our display's state
   it rejects (no EDID / vendor / product from the IONDRV display? the AGDC 0x2001 answer?).
+- Where that error comes from (x86_64 main cache file, base 0x7ff800000000, file offset = va - base for the
+  first mapping): the string is at va 0x7ff805fa7c90, its only reference is `lea rcx` at 0x7ff805b6c9cb inside
+  the function starting at 0x7ff805b6b563 (SkyLight). It walks one record per display with a version field
+  (`[rbp-0x1b0]`, fields gated on version >= 6 .. 0xa, 0x154-byte records copied into 0x180-byte entries) and
+  logs the error when the parse result flag (`bl & 1`) ends up clear. Tools: `xref_cache.py`, `disc.py`.
