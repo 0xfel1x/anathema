@@ -103,3 +103,24 @@ from the other KDK), works the same.
   handed from server to client, not the display ID. Also seen: the startup mode set returns 0xe00002c7
   (IONDRV cannot set modes) and "device_preserves_framebuffer: IOFBNeedsRefresh key not found".
   Next: the deserializer at 0x7ff805b6b563 (see above): which record field check fails for this display.
+
+## 2026-12-02 morning: the display state is fixed
+
+- **Cause of "Error deserializing display system state":** the client reader (SkyLight, function at
+  0x7ff805b6b563) and the server writer (CoreDisplay `_CDS_GetDisplaySystemState`, writer body from
+  0x7ff807920806, all writes through 0x7ff8078f6016) are different format versions in this cache.
+  - Header: the writer writes u32, u64, six u32 (the last is the display count). The reader expects
+    u32, u64, five u32, then a u8 flag (plus 16 bytes when the flag is 1), then the count. Everything after
+    is shifted by one byte.
+  - Per mode: the writer stops at mode version 4; the reader reads extra fields for versions 5 and 6.
+  - Per display record tail: the writer stops at record version 3; the reader goes up to 0xa.
+- **Fix (ff14, reader side, `cachefix14.py` makes the signature):**
+  A. file 95861311 (`call` u8 read of the header flag at 0x7ff805b6ba3f) -> 5-byte nop; the object is zeroed
+     before, so the flag stays 0.
+  B. file 95863344 (`cmp [rbp-0x290], 5`, mode version gate) imm 5 -> 0x7f.
+  C. file 95864744 (`cmp [rbp-0x1b0], 4`, record version gate) imm 4 -> 0x7f.
+  (ff13 had nopped the failure check at 0x7ff805b6c95a as a test; ff14 restores it.)
+- **Result:** no deserialize error, `NSScreen.screens` = 1 (1280x800), `CGMainDisplayID` = 0x5b81c5c0, and
+  `CGWindowListCopyWindowInfo` lists 5 windows, among them a full-screen on-screen "Installer Progress"
+  window (layer 994). The screen still shows the boot console: the composited frame never reaches the
+  display (no IOAccelDisplayPipe transaction). That is the next and last step for a picture.
