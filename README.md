@@ -52,12 +52,22 @@ Most of what follows was tested in QEMU (UEFI, USB stick, SATA and NVMe disks). 
 | Keyboard and mouse in recovery | ✅¹ | ❌ |
 | Recovery main menu | ✅¹ | ❌ |
 | Installer | ✅¹ | ❌ |
-| GPU acceleration, Wi-Fi, audio, Bluetooth, sleep | ❌ | ❌ |
+| Ethernet (QEMU `virtio-net`) | ✅³ | ❌ |
+| Audio (QEMU `virtio-sound`) | ✅⁴ | ❌ |
+| Sleep | ❌ | ❌ |
+| GPU acceleration | ❌⁵ | ❌ |
+| Wi-Fi, Bluetooth | ➖⁵ | ❌ |
 | AMD multi-core | ✅² | ❌ |
 
-<sub>✅ works · 🟡 partly · ❌ not yet · ¹ needs boot-arg `dk=0x8001` (DriverKit HID) and the QEMU setup in [docs/notes-windowserver.md](docs/notes-windowserver.md), updates 22 to 24</sub>
+<sub>✅ works · 🟡 partly · ❌ not yet · ➖ not possible there · ¹ needs boot-arg `dk=0x8001` (DriverKit HID) and the QEMU setup in [docs/notes-windowserver.md](docs/notes-windowserver.md), updates 22 to 24</sub>
 
 ² 4 cores (`-smp 4`, EPYC-Rome) reach the Language Chooser once boot-arg `cpus=1` is removed. The kernel sees each core as its own package, which works but is not the real topology. Not tried on the Ryzen yet.
+
+³ Apple's `AppleVirtIO` driver. Needed a loader patch: NECP dropped all traffic from programs without a network entitlement, and with our AMFI stand-in no program has one. Ping, HTTP and a TLS handshake with Apple's servers work from the recovery shell (address set by hand; DHCP not yet). [docs/notes-qemu-devices.md](docs/notes-qemu-devices.md)
+
+⁴ Apple's `AppleVirtIOSound` kext and CoreAudio plug-in. Tested on the macOS 27 userspace (no display yet): it shows up as "Apple Virtual Sound Device" and `afplay` plays through it. Not in the Tahoe recovery.
+
+⁵ Not possible in QEMU: it has no Wi-Fi device and no Bluetooth controller to emulate, and none of its graphics devices has a macOS GPU driver.
 
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.
