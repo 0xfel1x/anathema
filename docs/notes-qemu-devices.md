@@ -40,7 +40,7 @@ QEMU 11.1, `-cpu EPYC-Rome -smp 4`). Everything here uses Apple's own drivers fr
 
 - With `-global ICH9-LPC.disable_s3=0` the kernel reports `ACPI: sleep states S3 S4 S5`.
 - Recovery: `pmset sleepnow` does nothing (`PMRD: Sleep failure code 0xffffffff`).
-- macOS 27 root: `pmset sleepnow` returns `0xe00002e2` (kIOReturnNotPermitted) from the root domain. Next: find
+- macOS 27 root: `pmset sleepnow` returns `0xe00002e2` (kIOReturnNotPermitted) from the root domain, also after loginwindow runs. The root domain reports `IOSleepSupported = Yes`. Setting "System Boot Complete" on it from JavaScript for Automation (`osascript -l JavaScript`, IOKit through the ObjC bridge) returns the same error, also from an osascript copy ad-hoc signed with `com.apple.private.iokit.rootdomain-set-property` (the entitlement the kernel checks for that). So the refusal is not the entitlement; still open. Next: find
   which of IOPMrootDomain's sleep-disable reasons is set (`pmset -g sysload`, `ioreg -p IOPower`, the rootDomain
   properties `SleepDisabled` / `System Capabilities`).
 
