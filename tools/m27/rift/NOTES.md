@@ -85,3 +85,12 @@ from the other KDK), works the same.
   the function starting at 0x7ff805b6b563 (SkyLight). It walks one record per display with a version field
   (`[rbp-0x1b0]`, fields gated on version >= 6 .. 0xa, 0x154-byte records copied into 0x180-byte entries) and
   logs the error when the parse result flag (`bl & 1`) ends up clear. Tools: `xref_cache.py`, `disc.py`.
+- **Likely root cause (last finding of the night):** CoreDisplay in WindowServer creates the framebuffer
+  ("Created FB 1 of 1", IONDRVFramebuffer, path `S08@1-756e6b6e-717-0`, i.e. vendor 'unkn' product 0x717), but
+  every InstallTiming fails 0xe00002c7, `IOFBSetDisplayModeAndDepth` sets "mode 0x0 with depth 0x0 on displayID:
+  0x0" and fails to get mode info, then "Found 1 modes for display 0x00000000" and
+  "Setting offline display 0x00000000 main in AddCGXDisplayDeviceToDeviceList". The display gets **ID 0** and is
+  taken offline, so clients (loginwindow) see no display and the deserializer fails. Next: give the display an
+  identity: QEMU std VGA has an `edid` option, or the IONDRV display needs DisplayVendorID/ProductID/serial
+  (or an EDID property) so CoreDisplay derives a nonzero display ID; check how Tahoe's userland gets a nonzero
+  ID on the same framebuffer. Probe: `probe/r20.sh` (CoreDisplay log minus the timing spam).
