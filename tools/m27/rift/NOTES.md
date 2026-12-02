@@ -94,3 +94,12 @@ from the other KDK), works the same.
   identity: QEMU std VGA has an `edid` option, or the IONDRV display needs DisplayVendorID/ProductID/serial
   (or an EDID property) so CoreDisplay derives a nonzero display ID; check how Tahoe's userland gets a nonzero
   ID on the same framebuffer. Probe: `probe/r20.sh` (CoreDisplay log minus the timing spam).
+- **Correction to the item above.** With a display override (`ff12`: /Library/Displays/.../DisplayVendorID-756e6b6e/
+  DisplayProductID-717 with an EDID for 1280x800, S/N 1; it is picked up, the display shows S/N 1), WindowServer
+  lists `Display 0x5b81c5c0: Vendor 0x756e6b6e Model 0x717 S/N 1; online enabled, Bounds (0,0)[1280 x 800]`
+  (plus five 1x1 offline virtual displays 0x003f003d-41). The "display 0x00000000 offline" lines are the
+  virtual-framebuffer placeholders, not our display. So WindowServer does have an online main display, and
+  loginwindow still logs "Error deserializing display system state". The problem is the display state
+  handed from server to client, not the display ID. Also seen: the startup mode set returns 0xe00002c7
+  (IONDRV cannot set modes) and "device_preserves_framebuffer: IOFBNeedsRefresh key not found".
+  Next: the deserializer at 0x7ff805b6b563 (see above): which record field check fails for this display.
