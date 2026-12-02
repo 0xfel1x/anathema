@@ -53,9 +53,11 @@ Most of what follows was tested in QEMU (UEFI, USB stick, SATA and NVMe disks). 
 | Recovery main menu | ✅¹ | ❌ |
 | Installer | ✅¹ | ❌ |
 | GPU acceleration, Wi-Fi, audio, Bluetooth, sleep | ❌ | ❌ |
-| AMD multi-core | ❌ | ❌ |
+| AMD multi-core | ✅² | ❌ |
 
 <sub>✅ works · 🟡 partly · ❌ not yet · ¹ needs boot-arg `dk=0x8001` (DriverKit HID) and the QEMU setup in [docs/notes-windowserver.md](docs/notes-windowserver.md), updates 22 to 24</sub>
+
+² 4 cores (`-smp 4`, EPYC-Rome) reach the Language Chooser once boot-arg `cpus=1` is removed. The kernel sees each core as its own package, which works but is not the real topology. Not tried on the Ryzen yet.
 
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.
@@ -75,7 +77,7 @@ Most of what follows was tested in QEMU (UEFI, USB stick, SATA and NVMe disks). 
 * 🍎 **Real userspace**: Apple's launchd, syslogd, bash, dyld and the real dyld shared cache run on the kernel. The commpage is mapped by a loader hook, and a stand-in Sandbox policy keeps launchd's service lookups working.
 * 🛟 **Apple's recovery environment** (the x86_64 BaseSystem, APFS) boots and stays up.
 * 🖥️ **WindowServer in QEMU** starts and stays up, with two loader patches and Apple's generic framebuffer driver (`IONDRVSupport`) in the kext collection.
-* 🧠 **CPUs**: Intel (Haswell to Cascade Lake in QEMU) and AMD (the loader detects it and patches CPU identification and timing; one core only for now, both in QEMU and on the real PC).
+* 🧠 **CPUs**: Intel (Haswell to Cascade Lake in QEMU) and AMD (the loader detects it and patches CPU identification and timing; 4 cores in QEMU without `cpus=1`, one core on the real PC for now).
 * 💾 A `tools/` kit to build a GPT USB image: ESP with the loader, kernel and kexts, plus a root partition.
 
 ### In progress
