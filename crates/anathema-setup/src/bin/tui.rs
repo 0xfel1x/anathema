@@ -131,7 +131,7 @@ fn load_removable_disks() -> Vec<DiskEntry> {
 
 #[cfg(windows)]
 fn run_install(disk: &DiskEntry, tx: &mpsc::Sender<InstallMsg>) -> Result<(), String> {
-    const EFI: &[u8] = include_bytes!(env!("ANATHEMA_EFI"));
+    const EFI: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/anathema.efi"));
     let cache = anathema_setup::kernel_files::default_cache()?;
     let mut log = |line: String| {
         let _ = tx.send(InstallMsg::Log(line));
