@@ -10,6 +10,7 @@
 #include <IOKit/graphics/IOFramebuffer.h>
 #include "RuntimeVT.h"
 #include <kern/thread_call.h>
+extern "C" void proc_selfname(char *buf, int size);
 #include <kern/clock.h>
 
 #define FAMILY_VT(sym, mangled) extern "C" const void *const sym[] asm(mangled);
@@ -138,9 +139,58 @@ static uintptr_t ga_newDisplayPipe(void *self, uintptr_t, uintptr_t, uintptr_t, 
 	return (uintptr_t)pipe;
 }
 typedef IOReturn (*ga_nuc_fn)(void *, task_t, void *, UInt32, IOUserClient **);
+extern "C" void fam_dp_set_user_client(void *pipe, void *uc) asm("__ZN18IOAccelDisplayPipe15set_user_clientEP29IOAccelDisplayPipeUserClient2");
+static void *volatile gVBLPipe;
+// diagnostics: log every selector WindowServer sends the display pipe user client and what it returns
+typedef uintptr_t (*uc_ext_fn)(void *, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+static void *gUcVT[2 + 300];
+static uc_ext_fn gUcExt;
+static uintptr_t uc_externalMethod(void *self, uintptr_t sel, uintptr_t args, uintptr_t disp, uintptr_t target, uintptr_t ref)
+{
+	char who[32];
+	proc_selfname(who, sizeof who);
+	uintptr_t r;
+	// set_pipe_index makes the caller the pipe's one owner if it has the display pipe entitlement. The
+	// entitlement shim says yes to every process, so a notification-only client took the pipe and
+	// WindowServer's presenting client got kIOReturnExclusiveAccess. Only WindowServer may own it.
+	if (sel == 0 && strncmp(who, "WindowServer", 12) != 0)
+		r = kIOReturnExclusiveAccess;
+	else {
+		r = gUcExt(self, sel, args, disp, target, ref);
+		// WindowServer opens three pipe clients; the second (notifications) owns the pipe and the third, the
+		// presenting one, got kIOReturnExclusiveAccess and never began a transaction. Hand ownership to the
+		// newest WindowServer client.
+		if (sel == 0 && (uint32_t)r == kIOReturnExclusiveAccess && gVBLPipe) {
+			fam_dp_set_user_client(gVBLPipe, nullptr);
+			r = gUcExt(self, sel, args, disp, target, ref);
+			IOLog("anathema-uc: handed the pipe to the newest WindowServer client -> 0x%x\n", (unsigned)r);
+		}
+	}
+	static int total, counts[32];
+	uint64_t in0 = 0;
+	if (args && *(uint32_t *)((char *)args + 0x28) && *(uint64_t **)((char *)args + 0x20))
+		in0 = **(uint64_t **)((char *)args + 0x20);
+	if (((sel < 32 && counts[sel]++ < 4) || (uint32_t)r) && total++ < 120)
+		IOLog("anathema-uc: %s sel %lu in0 0x%llx -> 0x%x\n", who, sel, (unsigned long long)in0, (unsigned)r);
+	return r;
+}
+static void uc_wrap(IOUserClient *uc)
+{
+	void **vt = *(void ***)uc;
+	if (!gUcExt) {
+		for (int i = 0; i < 2 + 300; i++)
+			gUcVT[i] = vt[i - 2];
+		gUcExt = (uc_ext_fn)vt[266];
+		gUcVT[2 + 266] = (void *)uc_externalMethod;
+	}
+	*(void ***)uc = &gUcVT[2];
+	IOLog("anathema-uc: wrapped %s\n", uc->getMetaClass()->getClassName());
+}
 static uintptr_t ga_newUserClient(void *self, uintptr_t task, uintptr_t sec, uintptr_t type, uintptr_t handler, uintptr_t)
 {
 	IOReturn r = ((ga_nuc_fn)gaVT.family[2 + 239])(self, (task_t)task, (void *)sec, (UInt32)type, (IOUserClient **)handler);
+	if (!r && type == 4 && handler && *(IOUserClient **)handler)
+		uc_wrap(*(IOUserClient **)handler);
 	static int calls;
 	if (calls++ < 40 || r)
 		IOLog("anathema-ga: newUserClient(type %lu) -> 0x%x %s\n", type, r,
@@ -443,7 +493,6 @@ static uintptr_t dp_beginTransaction(void *self, uintptr_t ev, uintptr_t, uintpt
 // after the pipe is created so init has finished.
 extern "C" void fam_dp_signalVBL(void *pipe, void *arg) asm("__ZN18IOAccelDisplayPipe18signalVBLInterruptEPv");
 static thread_call_t gVBL;
-static void *volatile gVBLPipe;
 static void dp_vbl_tick(thread_call_param_t, thread_call_param_t)
 {
 	static unsigned n;

@@ -140,3 +140,19 @@ from the other KDK), works the same.
   paravirt GPU does) does not move WindowServer onto the display pipe; the console just stays.
 - Display wrangler CurrentPowerState 4 (on). `sample WindowServer`: main thread and CA render server idle in
   mach_msg; WindowServer never begins a display transaction.
+
+## 2026-12-02 late morning: display pipe user clients (what WindowServer actually calls)
+
+`AnathemaGA.cpp` now wraps `IOAccelDisplayPipeUserClient2::externalMethod` (vtable slot 266 of 300) and logs
+every selector with the calling process (`anathema-uc:` on serial). WindowServer opens three pipe clients:
+1. set_pipe_index (sel 0) -> 0, get_capabilities_data (sel 2) -> 0
+2. set_pipe_index -> 0, request_notify (sel 3) -> 0 (sets pipe+0x2a0, enables VBL; our 60 Hz tick then
+   signals it)
+3. set_pipe_index -> 0xe00002c5 kIOReturnExclusiveAccess: setPipeIndex lets the first client with the
+   entitlement own the pipe (owner pointer at pipe+0xe8), and client 2 still holds it.
+All three are WindowServer. Handing ownership to client 3 (`set_user_client(NULL)` then retry -> 0) changes
+nothing: no client ever calls transaction_begin (sel 4). So WindowServer never decides to present a frame.
+Open: what WindowServer/IOPresentment waits for before the first transaction (a notification it never gets
+through client 2's fence port? a CoreDisplay state such as the failed startup mode set, IOReturn 0xe00002c7
+from IONDRV?). Next probe idea: log IOAccelDisplayPipe notify deliveries (signal_notify / fence port
+completions) and break down which VBL notifications reach userland.
