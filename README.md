@@ -92,6 +92,7 @@ Most of what follows was tested in QEMU (UEFI, USB stick, SATA and NVMe disks). 
 
 ### In progress
 
+* **macOS 27 userspace (not just the kernel).** Apple ships no Intel macOS 27, so this root is assembled from the x86_64 libraries macOS 27 carries for Rosetta, with Tahoe builds filling in the Apple-silicon-only programs. In QEMU it boots on 4 cores; WindowServer and loginwindow run, and network and sound work. Our software display driver loads, but nothing is drawn yet: loginwindow cannot read the display state and opens no window. Work is on the `m27-userspace` and `m27-rift-pc` branches.
 * **Graphics and the installer window.** The NVIDIA GPU driver by NullMoth (RTX 20/30/40/50, separate noncommercial license) is being wired in; WindowServer and the installer need it on real hardware.
 * **USB keyboard and mouse** in the recovery environment: working in QEMU with boot-arg `dk=0x8001`, not tried on real hardware yet.
 * **Real hardware tests** (`crates/anathema-setup` builds the `anathema-xboot` USB stick ESP on Windows).
