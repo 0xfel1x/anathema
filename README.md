@@ -57,6 +57,9 @@ Most of what follows was tested in QEMU (UEFI, USB stick, SATA and NVMe disks). 
 
 <sub>✅ works · 🟡 partly · ❌ not yet · ¹ needs boot-arg `dk=0x8001` (DriverKit HID) and the QEMU setup in [docs/notes-windowserver.md](docs/notes-windowserver.md), updates 22 to 24</sub>
 
+> [!WARNING]
+> **Anathema is still in development.** Do not expect it to work.
+
 > [!NOTE]
 > Reaching that setup screen takes more than what is on `main`: the `lifs` kext from the `xboot-kextd-busy` branch (not merged yet), a QEMU-only workaround that unloads `bluetoothd`, and one WindowServer restart from a diagnostic script. These runs also used a loader built from a newer, uncommitted tree; a loader built from `main` alone has not completed this boot.
 
