@@ -24,3 +24,13 @@ Open work, roughly in order. Pick one and say so in `dev-talk`.
 - [x] An installer/setup tool (`crates/anathema-setup`) that downloads KDKs, links `xkc.bin`, and writes the `anathema-xboot` ESP on Windows (full root/payload image staging stays in `tools/`).
 - [x] Unit tests for the `anathema-xboot` loader (`crates/anathema-xboot`).
 - [x] Faster test loop: parallel emulator runs, disk snapshots.
+
+## Good first issues
+- [ ] **GitHub Actions CI.** `.github/workflows/` is empty. Add a workflow running `cargo test --workspace`, `cargo fmt --check`, and `cargo clippy` on pull requests.
+- [x] **Fix `anathema-setup` Windows debug/test builds.** `crates/anathema-setup/build.rs` now falls back to the placeholder loader when `ANATHEMA_EFI` is unset in debug/test builds (release still requires it).
+- [x] **Clean up Cargo & clippy warnings.** Removed the ignored `[profile.release]` in `crates/anathema-setup/Cargo.toml`, fixed the `unreachable pattern` in `anathema-xlat`, and fixed `f32` fallback warnings in `anathema-setup`.
+- [x] **Triage `tools/` scripts.** Added `tools/README.md` summarizing the scripts by role (obsolete script archival/removal is still open).
+- [x] **Expand `CONTRIBUTING.md`.** Added a quick-start guide covering Rust toolchain setup, running unit tests, building `anathema-xboot`, and a crate overview.
+- [ ] **Port remaining `tools/` staging scripts to `anathema-setup`.** Move full root/payload image staging from shell/Python scripts into Rust so setup is cross-platform and testable.
+- [ ] **Improve `anathema-hwcheck` for `#hardware-support`.** Output a clean, copy-pasteable hardware summary (CPU, board, GPU, NVMe/USB controllers, UEFI info) to speed up real-hardware bug reports.
+- [ ] **Unit tests for pure-Rust crates.** Add unit tests for parsing, image/media handling, and linking in `anathema-kc`, `anathema-media`, `anathema-setup`, and `anathema-xlat` (no QEMU or Apple binaries needed).
