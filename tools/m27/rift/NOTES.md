@@ -1,0 +1,67 @@
+# macOS 27 root on rift's PC (Ryzen 5 5500, WHPX): 2026-12-02 night
+
+Continues tools/m27/HANDOFF.md. Everything here ran on rift's PC under QEMU 11.1 / WHPX, `-cpu EPYC-Rome -smp 4`,
+root `E:\stickcopy\m27\target.qcow2` (UUID 2312A4A9-...), booted from sticks built from `m27/stick_m27mc.img`
+(no `cpus=1`).
+
+## Where it stands
+
+- 4 cores, WindowServer, loginwindow (decrypted), SystemUIServer and mds stand-ins run on the 27 root.
+- Our build of AnathemaAccel loads: `AnathemaAGDC` and `AnathemaGA` attach to the VGA device, IOPresentment opens
+  an `IOAccelDisplayPipeUserClient2`, AGDC answers 0x1/0x980/0x2001/0x921/0x711, the compositor creates surfaces.
+- **No pixels yet.** No display transaction ever reaches the pipe (`anathema-dp: transaction` never logged).
+  `sample WindowServer`: every thread idle in mach_msg (main thread, CA render server, CoreDisplay mach server).
+  loginwindow runs but no user session starts (no Dock/Finder); it logs "Error deserializing display system
+  state". Next: find why loginwindow does not log in / put up a window (autologin user `anathema`/`anathema`
+  now has a real ShadowHash and is admin), e.g. its log after "Error deserializing", and whether CoreDisplay
+  reports the display online to clients (`osascript -l JavaScript` with CoreGraphics works for probing; see below).
+- AGDC attributes 0x120 / 0x121 / 0x122 that IOPresentment asks last are power telemetry (Intel's
+  IntelFBClientControl::doAttribute jump table: 0x120 pmtGetGPUInfo 20 B, 0x121 pmtGetPStateFreqTable 128 B,
+  0x122 pmtGetPStateResidency 264 B). Unsupported is fine.
+- Network and sound work on this root: `virtio-net-pci` (+ `sysctl net.necp.drop_management_level=0`, see main
+  branch docs/notes-qemu-devices.md) and `virtio-sound-pci` ("Apple Virtual Sound Device", `afplay` plays).
+- Sleep: `pmset sleepnow` -> 0xe00002e2 (rootDomain refuses), also with "System Boot Complete" set through an
+  entitled osascript copy (also 0xe00002e2). Open.
+
+## Building AnathemaAccel on Linux (no Xcode)
+
+`kext/`: clang-21 against Apple's open source headers, then our own linker.
+- Headers: xnu-12377.121.6, IOGraphics-600, IOPCIFamily-726.100.6, IOHIDFamily-2238.120.5 (github
+  apple-oss-distributions tarballs). `mkhdr.sh` assembles a Kernel.framework-like tree. `stub/` supplies what the
+  SDK generates: TargetConditionals.h, os/availability.h, an empty mach/mach_interface.h, and `dkstub.sh` writes
+  DriverKit/*.h with empty `X_Methods` / `X_KernelMethods` macros (the iig output is not virtual, see below).
+- `cc.sh FILE OUT`: `-target x86_64-apple-macos12.0 -mkernel -fapple-kext`. c_start.c / c_stop.c come from xnu
+  libkern/kmod (the kernel runs C++ constructors itself, OSKext.cpp OSRuntimeInitializeCPP(this)).
+- `mkkext.py OUT *.o`: links MH_OBJECT files into a kext image kcbuild.py accepts: __TEXT/__DATA with file
+  offset == vm, same-named sections contiguous (a section header that spans other sections made the kernel call
+  data as constructors: panic in OSRuntimeInitializeCPP), a GOT for GOT_LOAD, internal references resolved,
+  pointers to the image as local relocations, references to other images as external relocations
+  (64-bit pointer / 32-bit branch), exports = defined externals.
+- `vtcheck.py`: vtables of the result against Apple's: AnathemaAccel vs IOAccelerator 266/266 slots and
+  AnathemaAGDC vs AppleGraphicsDeviceControl 276/276 match except the overridden methods, so the stubbed
+  DriverKit headers do not shift virtual slots.
+
+## Kext collection
+
+`mkovr.py` recreates ext_ovr (the import `IOUserClient::copyClientEntitlement` renamed to `OSBoolean::withBoolean`
+in lifs, CoreAnalyticsFamily, IOHIDFamily, IOGraphicsFamily, AppleGPUWrangler, AGDC, IOAcceleratorFamily2).
+Without it WindowServer fails `IOServiceOpen ... e00002bd` ("Cannot open the HID and display/cursor system").
+`build3.sh`: kcbuild with those overrides, ext_ana first, roots = mkkc.sh + kc-roots.txt + IOSurface,
+IOAcceleratorFamily2, AppleGPUWrangler, AGDC, Dont_Steal_Mac_OS_X, AppleVirtIO, net.summyt.anathema.accel, then
+the IONDRV timing-id patch. Not byte-identical to debian's xkc_wr2 (corecrypto/IOSurface/IOAccelFamily2 come
+from the other KDK), works the same.
+
+## Root changes (fix passes ff8-ff11 through the Tahoe recovery hook)
+
+- ff8: loginwindow, SystemUIServer, mds decrypted with `dsmos.c` (OpenSSL BF_set_key takes the 64-byte key;
+  Python's cryptography caps Blowfish at 448 bits) and re-signed ad hoc with their entitlements by the recovery's
+  codesign. The DSMOS kext + QEMU `isa-applesmc,osk=...` did load and attach, but exec still failed, so offline
+  decryption it is.
+- ff9: /usr/local/bin/osax = osascript signed with com.apple.private.iokit.rootdomain-set-property (sleep test).
+- ff10: fix40 + fix42 byte patches in the main x86_64 dyld cache; `cachefix.py` rebuilds the cache's current
+  4 KiB-page signature from the install tar + s01's sig/hdr (sanity: untouched and pre-patch page hashes match)
+  and rehashes pages 30889 and 30945. Original signature region kept at /private/var/anx-cache-sig.orig.
+- ff11: fix37 equivalent (ShadowHashData for "anathema", admin).
+- ff7: m27diag.sh now runs `run.sh` from a FAT disk labelled ANXCMD (file ANXCMD.TXT present) attached at boot
+  and echoes its output to serial as `m27run:` lines, so a new probe is one boot instead of a fix pass.
+  `cmd.sh RUNSCRIPT TAG STICK EXTRA` builds that disk and boots.
