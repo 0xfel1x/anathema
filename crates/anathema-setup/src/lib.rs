@@ -4,6 +4,10 @@
 pub mod fat32;
 pub mod kernel_files;
 pub mod stick;
+#[cfg(windows)]
+pub mod disk;
+#[cfg(windows)]
+pub mod install;
 
 /// The stubs anathema-xboot installs into the kernel. All three are our own code, not Apple's,
 /// built by tools/mkxcp.sh. This one holds the commpage map stubs (tools/commpage_stub.c).
