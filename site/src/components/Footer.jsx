@@ -5,11 +5,14 @@ export default function Footer() {
     <footer className="footer">
       <div className="wrap footer__inner">
         <div>
-          <a className="wordmark" href="/">
-            <img src="/favicon.svg" alt="" width="24" height="24" />
-            Anathema
+          <a className="lockup" href={footer.studio.href}>
+            <img src="/brand/summyt-mark.svg" alt="" width="36" height="32" />
+            <span>
+              <span className="lockup__name">summyt</span>
+              <span className="lockup__line">{footer.tagline}</span>
+            </span>
           </a>
-          <p className="footer__line">{footer.line}</p>
+          <p className="footer__line">Anathema is a summyt project. {footer.line}</p>
         </div>
         <nav className="footer__links" aria-label="Footer">
           {footer.links.map((l) => (

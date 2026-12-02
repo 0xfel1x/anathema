@@ -1,6 +1,6 @@
 # turn the blender renders (monitor.py output) into the site's assets:
-#   public/frames/1440/*.webp and public/frames/800/*.webp (alpha kept, the page supplies the black)
-#   public/og.png, 1200x630, the front-facing frame on the page colour
+#   public/story/1280/*.webp and public/story/720/*.webp (alpha kept, the page draws the night sky)
+#   public/og.png, 1200x630, the closing frame on the summyt night gradient
 # usage: python3 -I render/frames.py RENDER_DIR      (needs cwebp and macOS sips)
 import os
 import struct
@@ -12,7 +12,7 @@ import zlib
 SRC = sys.argv[1]
 HERE = os.path.dirname(os.path.abspath(__file__))
 PUB = os.path.join(HERE, "..", "public")
-BG = (8, 9, 10)
+TOP, LOW = (11, 18, 48), (26, 42, 99)  # summyt night-top and night-low
 
 
 def webp(src, dst, width=None):
@@ -76,7 +76,11 @@ def og(front):
         subprocess.run(["sips", "--resampleHeight", str(inner_h), front, "--out", small], check=True, capture_output=True)
         w, h, bpp, rows = read_png(small)
     ox, oy = (W - w) // 2, H - h
-    out = [bytearray(bytes(BG) * W) for _ in range(H)]
+    def sky(y):
+        k = y / (H - 1)
+        return tuple(int(a + (b - a) * k) for a, b in zip(TOP, LOW))
+
+    out = [bytearray(bytes(sky(y)) * W) for y in range(H)]
     # feather towards the frame edges like the page's css mask, so the floor's faint shadow
     # never ends in a visible rectangle
     def feather(x, y):
@@ -89,17 +93,15 @@ def og(front):
         for x in range(w):
             r, g, b = src[x * bpp:x * bpp + 3]
             a = (src[x * bpp + 3] / 255 if bpp == 4 else 1) * feather(x, y)
-            dst[(ox + x) * 3:(ox + x) * 3 + 3] = bytes(int(v * a + bg * (1 - a)) for v, bg in zip((r, g, b), BG))
+            i = (ox + x) * 3
+            dst[i:i + 3] = bytes(int(v * a + dst[i + j] * (1 - a)) for j, v in enumerate((r, g, b)))
     write_png(os.path.join(PUB, "og.png"), W, H, out)
 
 
-names = sorted(n for n in os.listdir(SRC) if n.endswith(".png") and (n.startswith("turn_") or n.startswith("boot_")))
-for size, width in (("1440", None), ("800", 800)):
-    os.makedirs(os.path.join(PUB, "frames", size), exist_ok=True)
+names = sorted(n for n in os.listdir(SRC) if n.startswith("frame_") and n.endswith(".png"))
+for size, width in (("1280", None), ("720", 720)):
+    os.makedirs(os.path.join(PUB, "story", size), exist_ok=True)
     for n in names:
-        if size == "800" and n.startswith("boot_"):
-            continue  # the power-on stills are only shown in the 1440 set
-        webp(os.path.join(SRC, n), os.path.join(PUB, "frames", size, n[:-4] + ".webp"), width)
-turns = [n for n in names if n.startswith("turn_")]
-og(os.path.join(SRC, turns[-1]))
-print("frames:", len(turns), "turn +", len(names) - len(turns), "boot; og.png written")
+        webp(os.path.join(SRC, n), os.path.join(PUB, "story", size, n[:-4] + ".webp"), width)
+og(os.path.join(SRC, names[-1]))
+print("frames:", len(names), "; og.png written")

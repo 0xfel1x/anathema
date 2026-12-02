@@ -1,7 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
-import "@fontsource-variable/geist";
-import "@fontsource-variable/geist-mono";
+import "@fontsource-variable/fraunces/full.css"; // summyt display: Fraunces with the SOFT and WONK axes
+import "@fontsource-variable/figtree";
+import "@fontsource/dm-mono/400.css";
+import "@fontsource/dm-mono/500.css";
 import "./styles.css";
 import App from "./App.jsx";
 

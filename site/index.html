@@ -4,14 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <script>
-      // lets css hold the hero screen dark until the power-on intro runs (see Stage.jsx)
+      // marks that js runs, before first paint
       document.documentElement.classList.add("js");
     </script>
     <title>Anathema: macOS 27 on a regular PC</title>
     <meta name="description" content="Anathema is an open-source UEFI loader that boots Apple's real Intel macOS 27 kernel and userspace on a PC, without OpenCore. Early research; runs in QEMU today." />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#08090a" />
+    <meta name="theme-color" content="#0B1230" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
     <link rel="canonical" href="https://anathema.summyt.net/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Anathema" />
@@ -32,7 +33,7 @@
          "description":"Open-source UEFI loader that boots Apple's Intel macOS 27 kernel and userspace on a PC, without OpenCore.",
          "codeRepository":"https://github.com/riftaway7-code/anathema","programmingLanguage":"Rust",
          "license":"https://opensource.org/licenses/MIT","runtimePlatform":"UEFI x86-64",
-         "creator":{"@type":"Organization","name":"summyt","url":"https://summyt.net"}}]}
+         "creator":{"@type":"Organization","name":"summyt","url":"https://summyt.net","logo":"https://anathema.summyt.net/brand/summyt-mark.svg"}}]}
     </script>
   </head>
   <body>

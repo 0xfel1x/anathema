@@ -11,7 +11,7 @@ export const README = `${REPO}#readme`;
 export const SUMMYT = "https://summyt.net";
 
 export const nav = [
-  { label: "How it works", href: "#how" },
+  { label: "How it works", href: "#story" },
   { label: "Status", href: "#status" },
   { label: "FAQ", href: "#faq" },
   { label: "Get involved", href: "#help" },
@@ -28,52 +28,69 @@ export const hero = {
   sub: "Anathema is our own UEFI loader. It boots Apple's real Intel kernel and userspace, with no OpenCore.",
 };
 
-// the hero render (site/render/monitor.py). the monitor is a studio render; the screen
-// shows real qemu captures of anathema booting.
-export const stage = {
-  frames: 40,
-  large: "/frames/1440",
-  small: "/frames/800",
-  width: 1440,
-  height: 810,
-  bootOff: "/frames/1440/boot_off.webp",
-  bootLoader: "/frames/1440/boot_loader.webp",
-  alt: "A PC monitor on a stand, its screen showing the macOS 27.2 Intel kernel's verbose boot text",
+// the scroll story (site/render/monitor.py). the monitor is a studio render; the screen shows
+// real qemu captures of anathema booting. chapters are ranges of scroll progress (0 to 1);
+// hold is the frame reduced motion shows for that chapter.
+export const story = {
+  frames: 160,
+  large: "/story/1280",
+  small: "/story/720",
+  width: 1280,
+  height: 720,
+  alt: "A PC monitor seen from behind, its ink-blue back carrying the summyt Sunpeak, under a night sky",
   caption: "Studio render. The screen shows real captures of Anathema booting in QEMU.",
-};
-
-// both are real captures from qemu's display, 1280x720, booting an anathema stick
-export const screens = {
-  kernel: {
-    src: "/boot.webp",
-    alt: "Verbose boot text from the Darwin 27.2.0 kernel, xnu-13432.41.4 RELEASE_X86_64, on a black screen",
-  },
-  loader: {
-    src: "/loader.webp",
-    alt: "UEFI boot text: the firmware starts the USB stick, then anathema-xboot reports the kernel's segments, entry point and boot data",
-  },
-};
-
-// read one line at a time as the visitor scrolls
-export const statement = ["Apple's own kernel.", "Apple's own drivers.", "Apple's own launchd.", "On a PC Apple never made."];
-
-export const how = {
-  title: "From power button to launchd",
-  chain: [
-    { name: "UEFI firmware", text: "Your PC's own firmware loads our loader from the USB stick.", screen: "loader" },
-    { name: "anathema-xboot", text: "Hands the kernel what a Mac's firmware would: memory map, device tree, boot arguments.", screen: "loader", ours: true },
-    { name: "macOS 27 kernel", text: "Apple's Intel kernel, patched in memory by the loader.", screen: "kernel" },
-    { name: "Kext collection", text: "Apple's storage, USB and file system drivers in one block the kernel loads.", screen: "kernel" },
-    { name: "Apple userspace", text: "launchd, dyld and the recovery environment, as Apple ships them.", screen: "kernel" },
+  chapters: [
+    { place: "hero", from: 0, to: 0.12, hold: 0 },
+    {
+      place: "left",
+      from: 0.16,
+      to: 0.3,
+      hold: 0.25,
+      title: "It starts with our loader.",
+      text: "Your PC's own firmware hands off to anathema-xboot, which gives the kernel what a Mac's firmware would: a memory map, a device tree, boot arguments.",
+    },
+    {
+      place: "low",
+      from: 0.34,
+      to: 0.46,
+      hold: 0.44,
+      kicker: "anathema-xboot: native x86_64 macOS kernel loader",
+      title: "Every line here is real.",
+      text: "That is the loader's own boot text, captured from the emulator's screen.",
+    },
+    {
+      place: "low",
+      from: 0.52,
+      to: 0.7,
+      hold: 0.62,
+      kicker: "Darwin Kernel Version 27.2.0 · RELEASE_X86_64",
+      title: "Then Apple's own kernel.",
+      text: "xnu-13432, the macOS 27.2 Intel kernel, patched in memory by the loader. This is its boot log, unedited.",
+    },
+    {
+      place: "left",
+      from: 0.74,
+      to: 0.86,
+      hold: 0.84,
+      title: "Apple's drivers. Apple's launchd.",
+      text: "Storage, USB and file systems from Apple's own kexts, linked into one collection by our tool. Then launchd, dyld and the recovery environment, as Apple ships them.",
+    },
+    {
+      place: "right",
+      from: 0.9,
+      to: 1.01,
+      hold: 1,
+      title: "On a PC Apple never made.",
+      text: "Where the kernel expects something only a Mac provides, the loader adds a small stand-in: a commpage hook, a sandbox policy, AMFI and EFI runtime services.",
+    },
   ],
-  note: "Where the kernel expects something only a Mac provides, the loader adds a small stand-in: a commpage hook, a sandbox policy, AMFI and EFI runtime services.",
 };
 
 export const status = {
   title: "Where it stands",
-  updated: "Updated 24 Nov 2026",
-  sub: "Tested in QEMU with USB, SATA and NVMe disks. On a real PC, only the loader bring-up so far. Every line was written by an AI (Claude Code) under human direction, and none of it has been audited.",
-  labels: { works: "Works", progress: "In progress", none: "Not yet" },
+  updated: "Updated 29 Nov 2026",
+  sub: "Tested in QEMU with USB, SATA and NVMe disks. In QEMU, WindowServer starts and recovery reaches its keyboard and mouse setup screen, using a fix not merged yet and a QEMU-only workaround. On a real PC, the kernel, launchd and most daemons start, but WindowServer has not. Clear skies means it works in QEMU; partly cloudy means it is in progress. Every line was written by an AI (Claude Code) under human direction, and none of it has been audited.",
+  labels: { works: "Clear skies", progress: "Partly cloudy", none: "Not yet" },
   rows: [
     { state: "works", name: "Own UEFI loader", text: "Starts the macOS 27.2 Intel kernel from a USB stick, with boot text on screen." },
     { state: "works", name: "Kext collection", text: "AHCI, NVMe, USB storage, APFS and HFS+, linked by our own tool." },
@@ -81,12 +98,13 @@ export const status = {
     { state: "works", name: "Recovery environment", text: "Apple's x86_64 BaseSystem boots from APFS and stays up." },
     { state: "works", name: "Intel and AMD", text: "Haswell to Cascade Lake in QEMU. AMD is detected and patched, one core for now." },
     { state: "works", name: "Stick builder", text: "Tools that build the bootable USB image: loader, kernel, drivers and a root partition." },
-    { state: "progress", name: "Graphics", text: "The NVIDIA driver by NullMoth is being wired in so WindowServer and the installer can draw." },
+    { state: "works", name: "WindowServer in QEMU", text: "Starts and stays up on Apple's generic framebuffer driver. Not on real hardware yet." },
+    { state: "progress", name: "Graphics", text: "The NVIDIA driver by NullMoth is being wired in so WindowServer and the installer can draw on real hardware." },
     { state: "progress", name: "Windows setup app", text: "Builds the stick for you. In the repo, not yet tried on a real Windows PC." },
     { state: "progress", name: "Keyboard and mouse", text: "USB HID in the recovery environment." },
     { state: "progress", name: "Real hardware", text: "First boots on real boards, NVMe and USB." },
   ],
-  none: ["Wi-Fi", "Audio", "Bluetooth", "Sleep", "AMD multi-core", "Real PCs past the loader"],
+  none: ["Wi-Fi", "Audio", "Bluetooth", "Sleep", "AMD multi-core", "WindowServer on real PCs"],
 };
 
 export const notes = {
@@ -143,4 +161,5 @@ export const footer = {
     { label: "README", href: README },
   ],
   studio: { label: "A summyt project", href: SUMMYT },
+  tagline: "Small software, big sky.",
 };

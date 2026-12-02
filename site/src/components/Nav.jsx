@@ -6,7 +6,7 @@ export default function Nav() {
     <header className="nav">
       <div className="nav__inner wrap">
         <a className="wordmark" href="/">
-          <img src="/favicon.svg" alt="" width="24" height="24" />
+          <img src="/brand/summyt-mark.svg" alt="" width="28" height="25" />
           Anathema
         </a>
         <nav className="nav__links" aria-label="Main">
