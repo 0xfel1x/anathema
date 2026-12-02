@@ -1,0 +1,170 @@
+# macOS 27 userspace on the 27 kernel: handoff (2026-11-30)
+
+## Where it stands
+
+- A real macOS 27.2.1 (26B131) x86_64 root boots to multi-user on the macOS 27 x86_64 kernel (`xnu-13432.41.4~25`) in QEMU/KVM on the debian server.
+- 27's own WindowServer (SkyLight) runs, opens the IONDRV framebuffer and takes over the display: a black screen with the cursor block (`shots/boot35.png`).
+- As of 2026-11-30: the WindowServer crash loop is fixed (fix21) and it stays up. **Next:** loginwindow is killed during exec (`OS_REASON_EXEC`). See "2026-11-30 overnight" below.
+- Tahoe stand-ins still replace ~600 arm-only 27 executables (launchd, loginwindow, Finder, Dock…). Say so in any demo.
+
+## Machines
+
+- **Test box:** `ssh debian-lan` (192.168.1.239, user trotter, Haswell i5-4570 + KVM). Work dir `~/m27`.
+  - `./run.sh boot TAG [secs]` boots the 27 root (target.qcow2, snapshot on, so the disk is never changed).
+  - `./run.sh inst TAG` boots the Tahoe installer. With `INST=fix.img` it runs a fix pass that writes into the 27 root.
+  - `./run.sh tahoe TAG` is the Tahoe control. `TSTICK=` picks the stick for it.
+  - Optional env: `EXTRA="-S -gdb tcp:127.0.0.1:1234"` for the gdb stub, `CPU=`, `SMP=`.
+  - Serial goes to `TAG.log`. Monitor socket: `~/m27/mon.sock` (screendump → `pnmtopng`).
+  - Kill VMs with `for p in $(pgrep -f "^qemu-system-x86_64 ") $(pgrep -f "^timeout [0-9]+ qemu"); do kill $p; done`. Never use `pkill -f qemu-system`: the pattern matches your own ssh shell.
+  - Sticks: `./mkstick.sh stick_m27.img EC448544-7214-4858-BDD5-5065010092B7` (27 root) and `stick_inst.img 799A9BDF-BE67-493C-9EA5-BF73A6EC3A0D` (Tahoe installer). After each, run `mcopy -o -i <stick> /tmp/xp ::/anathema/xpatch-amd`. Stick contents come from `~/m27/stick/`.
+- **Rift's PC** is back online (2026-11-30). See the memory note for the ssh pair. Its 27 root (`E:\stickcopy\m27\target.qcow2`, UUID 2312A4A9…) is now synced to the same state as debian's: `sync.img` replays fixpay plus fix2/3/5/7/12/15/19, then ff2 (featureflags wrapper), ff3 (dslocal merged from recovery: the root had 1 user and 0 groups, so opendirectoryd panicked) and ff4 (= fix21, the WindowServer patch). It boots on the Ryzen 5 5500 under WHPX to the same state as debian. The boot stick is `m27\stick_rift27.img`. Launch it visibly on his desktop with `run_fix.ps1` through `schtasks /it` (ssh runs in session 0, which is invisible).
+
+## Fix pass (editing the installed 27 root)
+
+The layout is `fixN/fix.sh` (#INST-M27 header, mounts M27) plus `fixN/pay/{apply.sh,…}`, built into `fix.img` as: script, padding to 1 MiB, then the pay tar. Copy any recent `fixN` dir and change `apply.sh`. `m27diag.sh` (installed at `/usr/local/bin`, run by `com.anathema.m27diag`) prints to serial. Edit it in the m27 dir and ship it in the pay tar with `fix4/pay/apply.sh`.
+
+## Pieces (all uncommitted)
+
+### Loader: `~/aiyansclaude-work/xboot-m27` (worktree of origin/main)
+
+- `AMFI_STANDIN_PATCHES`: rift's 7 patches recovered from his binary, plus the SF_RESTRICTED shared-cache patch.
+- Stub blobs are fixed-size `Blob`s. The `Vec` they used before ran after ExitBootServices and crashed under KVM.
+- On Intel, only the MSR-related AMD patches are applied. The cpuid, topology and 0x8000001d patches broke `cpu_topology_sort`.
+- `dt.rs`: `/efi/device-properties` with `AAPL,boot-display` for `PciRoot(0)/Pci(0x1,0x0)`. It's hardcoded to the QEMU VGA slot, so derive it from the GOP device path before rift's hardware.
+- `tools/loadkexts.c`: Quarantine stand-in plus the `security.mac.sandbox.sentinel` sysctl, ported from rift's blob. The AMFI stand-in policy was dropped. A volatile base pointer stops the compiler from folding the placeholder.
+
+### Kext collection: `~/aiyansclaude-work/kdk`
+
+- Built with `kcbuild.py`. Current file: `xkc_wr2.bin`. Roots are `kc-roots.txt` plus IOSurface, IOAcceleratorFamily2, AppleGPUWrangler and AppleGraphicsDeviceControl.
+- Entitlement shim: rename the import `copyClientEntitlement` to `OSBoolean::withBoolean` in `ext_ovr/` copies of lifs, CoreAnalyticsFamily, IOHIDFamily, IOGraphicsFamily, AppleGPUWrangler and AppleGraphicsDeviceControl. The amfi stand-in answers NULL to every entitlement lookup.
+- The full kcbuild command line is in this session's history. It's the same as `tools/mkkc.sh` plus the `--override` flags.
+- KDKs (25G342, 26B131) are extracted in `kdk/k_*`. The dmgs are there and on debian `~/kdk`.
+
+### Root: `~/aiyansclaude-work/m27`
+
+- Built by `build_root.py`, `build_overlay.py` and `build_signed.py`, plus the Tahoe stand-ins in `tahoe_x86*`.
+- Cache signatures are re-signed with 4 KiB pages (`resign_cache.py`, `sigs/`).
+- Disabled for bring-up: mediaremoted (its exception path crashes and locked the kernel), watchdogd, cryptexd, the analytics daemons, ReportCrash*, mobileassetd, searchpartyd, AirPlayXPCHelper and bluetoothd. `_PanicOnCrash` was stripped. `init_featureflags` is wrapped.
+
+## Open problems
+
+1. loginwindow not launching (next step).
+2. Why the mediaremoted exception path jumps through a non-canonical personality pointer (0x0020019008070c10). Unresolved.
+3. Intel `sysret` / return-to-user fault loop: not seen since mediaremoted was disabled.
+
+## 2026-12-01 late: software GPU reaches IOPresentment (commit 83b6472)
+
+`tools/m27/kext/README.md` explains the kext. On debian: IOPresentment "Successfully created presentment object
+type: 1024", WindowServer clears the screen to black, then SIGABRT in a loop: CoreDisplay "Attempting to get
+capabilities from capabilities with no devices". IOPresentment now asks AGDC attribute 0x711 (6508 bytes in/out,
+first input qword 0x1000000000 = stream address): display pipeline capabilities. Find its layout from
+`IOPresentmentCapabilities::__GatherAGDCDisplayPipelineCapabilities` and `IOPresentmentCapabilitiesDisplayPipe::
+IOPresentmentCreatePlaneArray` etc. (arm64e: `xcrun dyld_info -disassemble` on the Mac's IOPresentment).
+After that: scanout in an IOAccelDisplayPipe subclass (copy the transaction's surface into VGA memory).
+Gotchas: the collection's IOAcceleratorFamily2 is Tahoe's (25G342; same layouts as 27's). Each boot is ~12 min;
+an intermittent hang still eats ~1 in 7 boots.
+
+## 2026-12-01 evening: our own display driver for QEMU (in progress)
+
+`tools/m27/kext/AnathemaAccel` (also `~/aiyansclaude-work/m27/kext/AnathemaAccel`, build with `build.sh`, collection
+with `~/aiyansclaude-work/kdk/mkkc_ana.sh TAG`, which keeps every existing kext at its address and deploys the stick):
+- stage 1 `AnathemaAccel` (IOAccelerator on the VGA PCI device): GPUWrangler reports `acc`. Committed.
+- stage 2 `AnathemaAGDC` (AppleGraphicsDeviceControl subclass, `AGDC.h`): answers 0x1 vendor info, 0x980 GPU
+  capability (framebuffer IOService pointers at 0x3c), 0x2001. IOPresentment: "Valid ADGC node found". Committed.
+- next wall: "Unable to create IOAccelDisplayPipe". Needs the accelerator to be an `IOGraphicsAccelerator2`
+  subclass (IOAcceleratorFamily2; abstract, instance size 0xdd8, own virtuals from slot 266). 27's vtable is
+  identical to Tahoe's; Tahoe's `IntelAccelerator` (AppleIntelICLGraphics, KDK 25G342) names the 17 pure hooks:
+  271 getStampMemory, 273 newEventMachine, 307 createUserGPUTask, 310 populateAccelConfig, 312 configureDevice,
+  313 teardownDevice, 314 createKernelGPUTask, 320 newDisplayMachine, 324 newGLContext, 325 newCLContext,
+  326 newSurface, 327 new2DContext, 328 newVideoContext, 332 newSysMemory, 333 newVidMemory, 334 newResource,
+  337 newMemoryMap. The display pipe classes (IOAccelDisplayPipe, IOAccelLegacyDisplayPipe) have no pure virtuals.
+- Family bases and their vendor (pure) slots, named from Tahoe's Intel ICL subclasses (same layouts in 27):
+  IOAccelEventMachineFast2 (96 slots): 84 writeStamp(int, vendevtCommandRec*, unsigned), 85 prepareBarrier,
+  86 completeBarrier, 87 writeBarrierElement. IOAccelDisplayMachine (285): 269 displayModeWillChange, 270
+  displayModeDidChange. IOAccelSurface (328): 300 copyFromBuffer, 301 copyToBuffer, 302 submitSwapCopy, 306
+  shapeSurface, 307 getDirtyBufferBitsFromPrivateModeBits. IOAccelResource2 (80): 58 rebuildPagingBuffer, 60
+  getLevelOffset, 61 getBackingLevelOffset, 62 calculateIOSurfaceDeviceCacheVRAMBytes, 63 addToAperture, 64
+  removeFromAperture, 65 getApertureMemoryDescriptor. IOAccelMemoryMap (58): 46 commitIntoGPUPageTable, 47
+  releaseFromGPUPageTable, 48 updateGPUPageTable. IOAccelSysMemory and IOAccelTask have no pure slots.
+  Intel's accelerator hooks just allocate its IG* subclass of each (newSurface -> IGAccelSurface, ...);
+  newVidMemory returns NULL; configureDevice returns bool.
+- Approach chosen: runtime vtables. Each subclass copies the family vtable (`__ZTV...`, all exported), patches
+  its own slots plus destructor/getMetaClass, and installs it in the constructor (OSDefineMetaClassAndStructorsWithInit),
+  so inherited slots keep Apple's exact code without declaring 300-slot classes.
+  Earlier plan: generate the class declaration from the vtable (scratch `vtdump.py`), implement the hooks with the
+  family's base classes where they are concrete, and do scanout by copying the transaction's surface into VGA
+  memory in a display pipe subclass. Use Intel's implementations as the reference for what each hook returns.
+
+## 2026-12-01 day: login fixed, display blocked on IOPresentment (read this first)
+
+State on debian's root: loginwindow runs (DSMOS fix), the test user `anathema`/`anathema` is valid (fix37 wrote a
+real SALTED-SHA512-PBKDF2 ShadowHashData + admin; the installer's `dscl -passwd` never worked). WindowServer runs,
+CoreDisplay brings the display online (`Display 0x5b81c5c0 ... online enabled`) and activates the software
+compositor, but nothing ever reaches the screen and loginwindow idles ("No windows open yet").
+
+Cause: 27's WindowServer presents only through IOPresentment. `CGXMappedDisplayStart` always builds a
+CoreDisplay `DisplayPipe`; IOPresentment's `ioPresentmentCreateAssociationMap` opens, per GPU from GPUWrangler,
+the accelerator, AGDC and framebuffer services by registry ID. GPUWrangler reports the QEMU VGA GPU with
+`acc=0 agdp=0 gpuc=0` (IONDRVFramebuffer only), so it logs "Error: Unable to acquire map" and there is no
+scanout. There is no framebuffer-only path in 27 (patching `CoreDisplay::UseIOPresentment()` to return false,
+fix40, changed nothing). Tahoe's userland composites on the same IONDRV framebuffer, so the kernel side is fine.
+
+Ruled out on the way (all benign): the "Setting offline display 0x0" lines (virtual-display placeholders), the
+"mode 0x0" in IOFramebufferFinishOpen (means "keep current mode"), the IONDRV timing ID 0xAAAAAAAA (patched to 0
+in `xkc_wr3.bin`, now on debian's stick, harmless either way). `cgprobe` reports 0 displays only because a root
+daemon outside the console session gets an empty list.
+
+Chosen next step (Aiyan, 2026-12-01): stay on debian/QEMU and write our own minimal display driver: a kext that
+publishes an `IOAccelerator` (IOAcceleratorFamily2) and an AGDC entry for the VGA PCI device so GPUWrangler
+reports `acc`/`agdp`, and implements the display-pipe swap by copying the composited IOSurface into VGA memory.
+Classes and vtables come from KDK 26B131 symbols. Start by reading what GPUWrangler (kext) needs to report an
+accelerator, and which IOAccelDisplayPipe user-client methods IOPresentment calls (`dyld_info -disassemble` on
+the arm64e IOPresentment in the Mac's cache gives real symbol names; the extracted x86 copy has broken stubs).
+Alternative path: rift's PC has an RTX 3050; NullMoth's NVAccel/NVRMAGDC would satisfy the map, but it needs
+someone at the PC to boot a stick.
+
+Also open: an intermittent hang (3 of ~20 boots: crashes, `smd` bootout, then silence) and `mds` SIGILL.
+Tools: x86 cache extracted at `~/aiyansclaude-work/x86dsc` (6 GB). Diag pattern: `fix38/` pass with m27diag.sh,
+chain scripts on debian (`chainNN.sh`, use `killqemu.sh` inside them).
+
+## 2026-12-01: loginwindow cause found (DSMOS)
+
+- loginwindow, SystemUIServer and mds (Tahoe x86_64 stand-ins) have __TEXT flagged SG_PROTECTED_VERSION_1
+  ("Dont Steal Mac OS X"). With no DSMOS kext there is no text crypter, `load_segment` (0xffffff80008826a0)
+  fails in its unprotect step (0xffffff8000884120), load_machfile returns LOAD_FAILURE and exec fails with
+  EBADEXEC (shell: SIGKILL, launchd: OS_REASON_EXEC). Found by single-stepping through the gdb stub.
+- Cipher, read from the 25G342 KDK's DSMOS kext: Blowfish-CBC, zero IV, per 4 KiB page after the first 3,
+  key = the 64-byte "ourhardwork...AppleComputerInc". `dsmos.c` decrypts offline; build_signed.py now does it.
+- fix33 replaces the three on the debian root with decrypted, re-signed builds (originals kept as *.dsmos-orig).
+- Commits: branch `m27-userspace` in `~/aiyansclaude-work/xboot-m27` (local only, not pushed). Copy changed
+  scripts into `tools/m27/` and commit each fix.
+- gdb stub notes (KVM): the kernel slide is 0, so KDK addresses work as-is. Software breakpoints hang the VM;
+  use hardware ones (Z1, at most 4). After a Z1 stop, step off it with the breakpoint removed, or continuing
+  re-fires it. `debian/lmstep.py` steps one function and runs callees to their return address.
+- `killvm.sh` kills chains too; inside a chain script use `killqemu.sh`. Never `pkill -f` over ssh.
+- Rift wants a screenshot of every step (`shotloop.sh TAG secs` to `shots/TAG/`), ending on About This Mac.
+
+## 2026-11-30 overnight (boot37–49 on debian, rboot1–5 on rift)
+
+**Fixed: the WindowServer crash loop (SIGTRAP, runs=12+).** The WindowServer launcher is a Tahoe stand-in (the 27 one is arm-only). Its embedded `__TEXT,__info_plist` `BSServiceDomains/BKSHIDServices` lacked three services that 27's SkyLight registers: `BKTouchStream`, `BKTouchEvents` and `BKTouchDeliveryObservation`. BoardServices asserted with "failed to find service 'BKTouchStream'". fix21 patches the plist in place (whitespace squeezed so it fits in the 859-byte section) and re-signs it ad hoc. The original is kept as `WindowServer.tahoe-orig`. WindowServer now stays up with last exit 0. The `CARenderServer 44f` error is still logged but is harmless.
+
+**Open: loginwindow is SIGKILLed during exec.** launchd reports `last exit reason = OS_REASON_EXEC` and respawns it every 10 s. A direct exec from a root shell dies the same way: status 137 within 100 ms, nothing in the log or dmesg. The variant tests in `/usr/local/bin` on debian's root all died the same way:
+- lwA: the untouched Apple-signed Tahoe x86 slice
+- lwB: `__RESTRICT` renamed
+- lwC: `__CGPreLoginApp` renamed too
+- lwD: no entitlements
+- lwE: both zero-size segments' load commands neutralized
+
+So it isn't the signature, the entitlements or those segments. Finder (another stand-in) execs fine. Dock dies in dyld on the missing arm-only `DynamicDesktop.framework`.
+
+**Next:** boot with `EXTRA="-S -gdb tcp:127.0.0.1:1234"` and KDK 26B131 symbols. Break on the exec failure path (`exec_mach_imgact` / `exit_with_reason` / `psignal_with_reason` for OS_REASON_EXEC) while running `/usr/local/bin/lwE` to read the subcode. The xboot commpage hook (`tools/commpage_enter.c`, the `anx enter 1: 0 0` lines) succeeds for the killed pid, as do all 743 other calls. So the failure comes after `vm_map_exec` / the commpage mapping: look at load_dylinker, the copyout of strings or apple strings, or the activate/thread setup.
+
+**Bug in `build_signed.py`:** it weakens the imports first, then re-signs with `--preserve-metadata=entitlements`. By then the slice's signature is gone, so all 169 stand-ins lost their identifier (they show up as `bin-<hash>`) and their entitlements. It didn't cause the loginwindow kill, but it will bite later. Fix: read the entitlements and identifier from the original before weakening, and pass `-i` and `--entitlements` explicitly.
+
+**Gotchas:** the diag starts about 6 min into a KVM boot, so use `run.sh boot TAG 560` or more. Recovery has no `/usr/bin/file`. A `pgrep -f 'qemu-system-x86_64 '` loop over ssh matches its own command line.
+
+## boot36 result (arrived after the handoff was written)
+
+- `launchctl list`: `com.apple.WindowServer` last exit **-5** (SIGTRAP, so in this run it crashed at least once; boot35 showed it stable). `com.apple.loginwindow.<uuid>` last exit **-9**.
+- launchd logs "service inactive" for the loginwindow instance every 10 s. So loginwindow is spawned and killed in a loop. It's probably killed when WindowServer dies, or by RunningBoard.
+- Next: capture the WindowServer SIGTRAP (a Swift/ObjC trap; its log lines just before exit) and the loginwindow stand-in's own log. Note that the loginwindow stand-in is Tahoe x86 with 3 imports weakened (`_LSForceQuitApplication…`).
