@@ -27,7 +27,17 @@ Boots boot126-140 on debian. In order:
    plist's EnvironmentVariables). boot149: a full-screen red NSWindow is composited and scanned out, WindowServer
    stays up. Not yet bisected which variables are needed. fix61 (27's entitlements on the WindowServer stand-in)
    did not fix the abort but stays. Next: setup assistant only beachballs; get real UI up.
-4. **Earlier dead ends for the missing composite.** Even with a window ordered in, the display pipe never sees a transaction and the screen
+4. **Open: no login UI (boots 150-155).** State of debian's root now: .AppleSetupDone moved aside (fix56),
+   com.apple.InstallerProgress disabled (fix67: "Installer Progress" ran with no progress set, held the boot
+   windows frontmost and beachballed), crash reporting off again (fix68; with ReportCrash on, 3 of 5 boots stalled).
+   Only loginwindow + logind + WindowServer run. loginwindow (Tahoe stand-in, like logind) gets through MacBuddy
+   ("Found local users ignore missing setup done", so no Setup Assistant), finishLaunching and the user list
+   (sees `anathema`), but -[SessionOwnerCom startSOServer] logs "LFSMRegisterSessionOwner: exit: result = 22" and
+   it never opens the login panel ("No windows open yet" even after 6 min). An SCSession/coreservicesd call takes
+   ~62 s. Next: why logind answers 22 (logind is Apple-signed Tahoe; check its log/entitlement checks and what
+   27 frameworks it talks to), or autologin the anathema user to skip the panel. Rift's agent has 27's
+   Installer.app window drawing on his PC (b74, launched by hand after a WindowServer restart).
+5. **Earlier dead ends for the missing composite.** Even with a window ordered in, the display pipe never sees a transaction and the screen
    keeps the boot text. Not vblank (software VBL timer in the kext: nobody ever enables VBL), not page flip
    (turned off at runtime with SLSSetDebugOptions(0x80000048), needs the com.apple.private.CoreGraphics.debugging
    entitlement), not SLSInitialEnableOfDisplayUpdates, not a leaked disable-update. All WindowServer threads idle
