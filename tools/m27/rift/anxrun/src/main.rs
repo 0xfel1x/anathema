@@ -114,14 +114,13 @@ impl Guest {
 
 impl Fetch for Guest {
     fn word(&self, pc: u64) -> Option<u32> {
+        if !self.in_code(pc) {
+            return Some(BRK_HOOK);
+        }
         if pc & 3 != 0 {
             return None;
         }
-        if self.in_code(pc) {
-            Some(unsafe { *(pc as *const u32) })
-        } else {
-            Some(BRK_HOOK)
-        }
+        Some(unsafe { *(pc as *const u32) })
     }
 }
 
