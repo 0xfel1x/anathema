@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/banner.jpg" alt="Anathema" width="100%">
+  <img src=".github/profile/anathema-banner.png" alt="Anathema" width="100%">
 </p>
 
 <p align="center">
