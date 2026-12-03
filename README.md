@@ -22,6 +22,8 @@
 
 ---
 
+# riftaway7-code here, yes, i am still the owner and developer of Anathema, I have just moved the repository to @thecatthatflies' company and org.
+
 Anathema boots **macOS 27** on a regular PC with **our own boot loader**. No OpenCore. It starts Apple's real Intel macOS 27 kernel from a UEFI loader, loads the kexts it needs, and brings up Apple's real userspace on top.
 
 The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It does not translate or emulate ARM.** The arm64 translator (`anathema-xlat`) and virtual machine (`anathema-rt`) in this repo belong to a separate, older [research track](#research-track-arm64-translation-the-original-approach) and are not used to boot.
