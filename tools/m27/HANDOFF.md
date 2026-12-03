@@ -35,7 +35,11 @@ Boots boot126-140 on debian. In order:
    (sees `anathema`), but -[SessionOwnerCom startSOServer] logs "LFSMRegisterSessionOwner: exit: result = 22" and
    it never opens the login panel ("No windows open yet" even after 6 min). An SCSession/coreservicesd call takes
    ~62 s. Next: why logind answers 22 (logind is Apple-signed Tahoe; check its log/entitlement checks and what
-   27 frameworks it talks to), or autologin the anathema user to skip the panel. Rift's agent has 27's
+   27 frameworks it talks to). Autologin (fix72: autoLoginUser=anathema + /etc/kcpassword) did not help either
+   (boot156: console stays _windowserver, no user session), so logind is the wall. logind (Tahoe x86, stripped)
+   handles it in -[SessionManagement SM_RegisterSessionOwner:reply:]; strings show entitlementSetForConnection:
+   and com.apple.private.logind.sessionswitch. Check what loginwindow's connection is missing (its entitlements
+   come from fix33's DSMOS-decrypted re-sign) and whether 27's LoginFramework client sends a different message. Rift's agent has 27's
    Installer.app window drawing on his PC (b74, launched by hand after a WindowServer restart).
 5. **Earlier dead ends for the missing composite.** Even with a window ordered in, the display pipe never sees a transaction and the screen
    keeps the boot text. Not vblank (software VBL timer in the kext: nobody ever enables VBL), not page flip
