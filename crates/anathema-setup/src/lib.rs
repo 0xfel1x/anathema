@@ -2,6 +2,7 @@
 //! stick's EFI partition. The Windows GUI (src/app.rs) and the anathema-esp dev tool use them.
 
 pub mod fat32;
+pub mod gpt;
 pub mod kernel_files;
 pub mod stick;
 #[cfg(windows)]
