@@ -37,6 +37,10 @@ mod uefi_app {
         CP_PA, CP_TEXT_INIT_PA, EARLY_VM_PATCHES, FIXED_LOCATOR_PA, KEXTD_BUSY_PATCHES, LOAD_INIT_PA, NECP_PATCHES, LOG_PA,
         MARKER_MAGIC, NOKEXT_PATCHES, TSC_RATIO_SITE_PA, VM_MAP_EXEC_PA, WORK_INTERVAL_PATCHES,
     };
+    use anathema_xboot::runtime::{
+        write_runtime_services, InitialVar, APPLE_NVRAM_GUID, DEFAULT_VAR_ATTRS,
+        NVRAM_MAX_DATA_LEN, NVRAM_MAX_NAME_CHARS, RT_BLOCK_SIZE,
+    };
     use core::arch::asm;
     use uefi::boot::{self, AllocateType, MemoryType};
     use uefi::fs::FileSystem;
@@ -189,7 +193,7 @@ mod uefi_app {
     static mut FB_STRIDE: u64 = 0;
     static mut SBX_VA: u64 = 0;
 
-    unsafe fn install_kc(blob: &[u8]) {
+    unsafe fn install_kc(blob: &[u8], rt_table_buf: Option<&[u8]>, rt_block: Option<(u64, &[u8])>) {
         let base_va = rd64(blob, 8);
         let total = rd64(blob, 16);
         let blen = rd64(blob, 56) as usize;
@@ -202,10 +206,16 @@ mod uefi_app {
             ((blen as u64 + 0xfff) & !0xfff).max(total),
         );
         let rt_va = base_va + blen as u64 - 0x2000;
-        write_runtime_stub(
-            core::slice::from_raw_parts_mut((rt_va - KBASE) as *mut u8, 0x1000),
-            rt_va,
-        );
+        if let (Some(rt_tbl), Some((rt_block_va, rt_blk))) = (rt_table_buf, rt_block) {
+            core::ptr::copy_nonoverlapping(rt_tbl.as_ptr(), (rt_va - KBASE) as *mut u8, rt_tbl.len().min(0x1000));
+            core::ptr::copy_nonoverlapping(rt_blk.as_ptr(), (rt_block_va - KBASE) as *mut u8, rt_blk.len());
+            com1("anathema-xboot: efi runtime services & nvram installed\n");
+        } else {
+            write_runtime_stub(
+                core::slice::from_raw_parts_mut((rt_va - KBASE) as *mut u8, 0x1000),
+                rt_va,
+            );
+        }
         CP_STORE_VA = rt_va + 0x800;
         // the last 8 KB of the plist reserve are unused and rwx: room for the stand-in sandbox policy's tables
         SBX_VA = base_va + rd64(blob, 24) + 0x80000 - 0x2000;
@@ -742,6 +752,62 @@ mod uefi_app {
             "anathema-xboot boot log\nprevious boot trail: {}\ncommand line: {}\n{}\nkernel entry {:#x}\n{}leaving boot services next\n",
             prev_trail, args, fb_note, kern.entry_pa, hw
         );
+        let (rt_table_pre, rt_block_pre) = if let Some(ref h) = xkc {
+            let plist_off = rd64(&kext_blob, 24);
+            let plist_len = rd64(&kext_blob, 32);
+            let sbx_off = plist_off + 0x80000 - 0x2000;
+            if plist_len + RT_BLOCK_SIZE as u64 <= 0x80000 - 0x2000 {
+                let rt_block_va = h.base_va + sbx_off - RT_BLOCK_SIZE as u64;
+                let mut owned_vars: Vec<(String, [u8; 16], u32, Vec<u8>)> = Vec::new();
+                let mut boot_args_bytes = args.as_bytes().to_vec();
+                boot_args_bytes.push(0);
+                owned_vars.push((
+                    String::from("boot-args"),
+                    APPLE_NVRAM_GUID,
+                    DEFAULT_VAR_ATTRS,
+                    boot_args_bytes,
+                ));
+                for key in uefi::runtime::variable_keys().flatten() {
+                    if owned_vars.len() >= 16 {
+                        break;
+                    }
+                    let name_cstr = &*key.name;
+                    let name_str = alloc::format!("{}", name_cstr);
+                    if name_str.chars().count() <= NVRAM_MAX_NAME_CHARS {
+                        let mut buf = alloc::vec![0u8; NVRAM_MAX_DATA_LEN];
+                        if let Ok((data, attrs)) = uefi::runtime::get_variable(name_cstr, &key.vendor, &mut buf) {
+                            let attr_bits = attrs.bits();
+                            if attr_bits != 0 && data.len() <= NVRAM_MAX_DATA_LEN {
+                                owned_vars.push((
+                                    name_str,
+                                    key.vendor.0.to_bytes(),
+                                    attr_bits,
+                                    data.to_vec(),
+                                ));
+                            }
+                        }
+                    }
+                }
+                let seed_refs: Vec<InitialVar<'_>> = owned_vars
+                    .iter()
+                    .map(|(n, g, a, d)| InitialVar {
+                        name: n.as_str(),
+                        vendor_guid: *g,
+                        attributes: *a,
+                        data: d.as_slice(),
+                    })
+                    .collect();
+                let mut rt_table_buf = alloc::vec![0u8; 0x1000];
+                let mut rt_block_buf = alloc::vec![0u8; RT_BLOCK_SIZE];
+                write_runtime_services(&mut rt_table_buf, &mut rt_block_buf, rt_block_va, &seed_refs);
+                (Some(rt_table_buf), Some((rt_block_va, rt_block_buf)))
+            } else {
+                (None, None)
+            }
+        } else {
+            (None, None)
+        };
+
         let _ = fs.write(cstr16!("\\anathema\\boot.log"), blog.as_bytes());
         println!("leaving boot services (pausing 4 s)");
         boot::stall(4_000_000);
@@ -769,7 +835,11 @@ mod uefi_app {
                 }
             }
             if have_kext {
-                install_kc(&kext_blob);
+                install_kc(
+                    &kext_blob,
+                    rt_table_pre.as_deref(),
+                    rt_block_pre.as_ref().map(|(va, b)| (*va, b.as_slice())),
+                );
             }
             if want_amd_patch {
                 install_amd_cpuid_spoof();
