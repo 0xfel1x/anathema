@@ -215,3 +215,5 @@ completions) and break down which VBL notifications reach userland.
   daemon, or an IOHIDDevice in the kext fed by QEMU input).
 - Recipe that shows the Installer today (r68 minus nav): boot, `launchctl setenv` the 5 CA_ vars, kill WindowServer,
   wait 45s, a JXA window first, Installer with the package, then page flip off from osadbg.
+- **ff21**: launchd job net.summyt.anathema.showinstaller runs the whole recipe at boot (`ff21/showinstaller.sh`).
+  A plain boot of stick_m27r.img (no cmd disk) shows the Installer as the active window about 5 min in (b79).
