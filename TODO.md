@@ -31,6 +31,6 @@ Open work, roughly in order. Pick one and say so in `dev-talk`.
 - [x] **Clean up Cargo & clippy warnings.** Removed the ignored `[profile.release]` in `crates/anathema-setup/Cargo.toml`, fixed the `unreachable pattern` in `anathema-xlat`, and fixed `f32` fallback warnings in `anathema-setup`.
 - [x] **Triage `tools/` scripts.** Added `tools/README.md` summarizing the scripts by role (obsolete script archival/removal is still open).
 - [x] **Expand `CONTRIBUTING.md`.** Added a quick-start guide covering Rust toolchain setup, running unit tests, building `anathema-xboot`, and a crate overview.
-- [ ] **Port remaining `tools/` staging scripts to `anathema-setup`.** Move full root/payload image staging from shell/Python scripts into Rust so setup is cross-platform and testable.
-- [ ] **Improve `anathema-hwcheck` for `#hardware-support`.** Output a clean, copy-pasteable hardware summary (CPU, board, GPU, NVMe/USB controllers, UEFI info) to speed up real-hardware bug reports.
-- [ ] **Unit tests for pure-Rust crates.** Add unit tests for parsing, image/media handling, and linking in `anathema-kc`, `anathema-media`, `anathema-setup`, and `anathema-xlat` (no QEMU or Apple binaries needed).
+- [ ] **Port remaining `tools/` staging scripts to `anathema-setup`.** `crates/anathema-setup/src/gpt.rs` and `anathema-esp --gpt-out` now handle GPT disk image assembly (porting `tools/mkdisk*.sh`). Root/payload image staging (`mkroot.sh`, `patchroot*.sh`) is still open.
+- [x] **Hardware summary for `#hardware-support`.** Added `anathema-test hwinfo` to output a copy-pasteable Markdown summary of host CPU, board, memory, GPUs, storage, and USB controllers (`anathema-hwcheck` is for the ARM64 translator).
+- [x] **Unit tests for pure-Rust crates.** Added unit tests for `anathema-setup` (`stick.rs`, `gpt.rs`) and `anathema-test` (`hwinfo.rs`), complementing existing suites in `anathema-kc`, `anathema-media`, and `anathema-xlat`.
