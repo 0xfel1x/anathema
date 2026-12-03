@@ -18,7 +18,16 @@ Boots boot126-140 on debian. In order:
    (/System/Installation is a dir AND /etc/rc.cdrom is a regular file). `__CGPreLoginApp` only gates connecting.
    fix56 moved .AppleSetupDone to `.AppleSetupDone.anathema-off` (revert: move it back). Then a test window
    really orders in and WindowServer animates a beachball cursor: first pixels it draws (shots/boot139).
-3. **Open: no composite.** Even with a window ordered in, the display pipe never sees a transaction and the screen
+3. **Composite works (boot149).** The first window order-in made WindowServer abort. With stderr captured
+   (fix62: StandardErrorPath=/var/log/ws.err in com.apple.WindowServer.plist) the message was QuartzCore's
+   "Assertion failed: (r.update ()->_backdrop_invalidations_finalized), function prepare_layers_roi, file
+   ogl-layer.cpp, line 7140". fix63 nops that je (cache file 0x11026c50); then it segfaulted further in. Rift's
+   agent found the fix: WindowServer env CA_DISABLE_DIRTY_REGIONS, CA_DISABLE_BACKDROP_CACHE,
+   CA_DISABLE_WINDOW_FLATTENING, CA_DISABLE_OCCLUSION_CULLING, CA_ALWAYS_RENDER = 1 (fix65 puts them in the
+   plist's EnvironmentVariables). boot149: a full-screen red NSWindow is composited and scanned out, WindowServer
+   stays up. Not yet bisected which variables are needed. fix61 (27's entitlements on the WindowServer stand-in)
+   did not fix the abort but stays. Next: setup assistant only beachballs; get real UI up.
+4. **Earlier dead ends for the missing composite.** Even with a window ordered in, the display pipe never sees a transaction and the screen
    keeps the boot text. Not vblank (software VBL timer in the kext: nobody ever enables VBL), not page flip
    (turned off at runtime with SLSSetDebugOptions(0x80000048), needs the com.apple.private.CoreGraphics.debugging
    entitlement), not SLSInitialEnableOfDisplayUpdates, not a leaked disable-update. All WindowServer threads idle
