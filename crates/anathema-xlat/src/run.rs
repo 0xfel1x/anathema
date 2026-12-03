@@ -33,7 +33,11 @@ extern "C" {
 pub static ALLOC_EXEC: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
 pub struct Region {
+    /// Writable view of the code region (the translator emits here).
     pub ptr: *mut u8,
+    /// Executable view. Same as `ptr` except on macOS, where a W^X kernel needs a
+    /// separate RX alias of the RW pages.
+    pub xptr: *mut u8,
     pub len: usize,
 }
 
@@ -41,11 +45,15 @@ impl Region {
     #[cfg(all(feature = "std", unix))]
     pub fn fixed(addr: usize, len: usize, exec: bool) -> Option<Region> {
         let prot = if exec { 7 } else { 3 };
-        let p = unsafe { mmap(addr as *mut u8, len, prot, 0x2 | 0x20 | 0x100000, -1, 0) };
+        #[cfg(target_os = "macos")]
+        let flags = 0x2 | 0x1000 | 0x10;
+        #[cfg(not(target_os = "macos"))]
+        let flags = 0x2 | 0x20 | 0x100000;
+        let p = unsafe { mmap(addr as *mut u8, len, prot, flags, -1, 0) };
         if p as isize == -1 || p as usize != addr {
             return None;
         }
-        Some(Region { ptr: p, len })
+        Some(Region { ptr: p, xptr: p, len })
     }
 
     #[cfg(all(feature = "std", not(unix)))]
@@ -53,11 +61,32 @@ impl Region {
         panic!("anathema_xlat::run::Region::fixed requires Unix mmap")
     }
 
-    #[cfg(all(feature = "std", unix))]
+    #[cfg(all(feature = "std", unix, not(target_os = "macos")))]
     pub fn anon(len: usize) -> Region {
         let p = unsafe { mmap(core::ptr::null_mut(), len, 7, 0x2 | 0x20, -1, 0) };
         assert!(p as isize != -1);
-        Region { ptr: p, len }
+        Region { ptr: p, xptr: p, len }
+    }
+
+    /// macOS refuses RWX anonymous memory (EACCES) and MAP_JIT without the JIT
+    /// entitlement (EINVAL), so map the region RW and execute through an RX alias
+    /// made with mach_vm_remap. Both views share the same physical pages.
+    #[cfg(all(feature = "std", target_os = "macos"))]
+    pub fn anon(len: usize) -> Region {
+        extern "C" {
+            fn mach_vm_remap(target: u32, addr: *mut u64, size: u64, mask: u64, flags: i32, src: u32, srcaddr: u64, copy: i32, cur: *mut i32, max: *mut i32, inh: u32) -> i32;
+            fn mprotect(addr: *mut u8, len: usize, prot: i32) -> i32;
+            static mach_task_self_: u32;
+        }
+        let p = unsafe { mmap(core::ptr::null_mut(), len, 3, 0x2 | 0x1000, -1, 0) };
+        assert!(p as isize != -1);
+        let task = unsafe { mach_task_self_ };
+        let (mut dst, mut cur, mut max) = (0u64, 0i32, 0i32);
+        let kr = unsafe { mach_vm_remap(task, &mut dst, len as u64, 0, 1, task, p as u64, 0, &mut cur, &mut max, 1) };
+        assert!(kr == 0, "mach_vm_remap {}", kr);
+        let r = unsafe { mprotect(dst as *mut u8, len, 5) };
+        assert!(r == 0, "mprotect rx alias");
+        Region { ptr: p, xptr: dst as *mut u8, len }
     }
 
     #[cfg(all(feature = "std", not(unix)))]
@@ -72,7 +101,7 @@ impl Region {
         let f: fn(usize) -> *mut u8 = unsafe { core::mem::transmute(f) };
         let p = f(len);
         assert!(!p.is_null());
-        Region { ptr: p, len }
+        Region { ptr: p, xptr: p, len }
     }
 }
 
@@ -290,8 +319,8 @@ impl Runner {
     #[cfg(target_arch = "x86_64")]
     fn enter(&self, ctx: &mut Ctx, off: usize) -> u64 {
         let entry: extern "sysv64" fn(*mut Ctx, *const u8) -> u64 =
-            unsafe { core::mem::transmute(self.region.ptr.add(self.entry)) };
-        entry(ctx as *mut Ctx, unsafe { self.region.ptr.add(off) })
+            unsafe { core::mem::transmute(self.region.xptr.add(self.entry)) };
+        entry(ctx as *mut Ctx, unsafe { self.region.xptr.add(off) })
     }
 
     /// Translated code is x86-64, so it can only run on an x86-64 host. On other hosts the

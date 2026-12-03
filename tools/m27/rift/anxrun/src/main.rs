@@ -114,14 +114,17 @@ impl Guest {
 
 impl Fetch for Guest {
     fn word(&self, pc: u64) -> Option<u32> {
+        // Anything outside guest code is a native (x86) entry point, and x86 functions
+        // are not 4-byte aligned. Hook those before the alignment check: returning None
+        // for them made translate() emit an empty block whose exit pc is the same native
+        // address, so run_until_stop spun on it forever (b90).
+        if !self.in_code(pc) {
+            return Some(BRK_HOOK);
+        }
         if pc & 3 != 0 {
             return None;
         }
-        if self.in_code(pc) {
-            Some(unsafe { *(pc as *const u32) })
-        } else {
-            Some(BRK_HOOK)
-        }
+        Some(unsafe { *(pc as *const u32) })
     }
 }
 

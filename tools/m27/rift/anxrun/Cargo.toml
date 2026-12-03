@@ -4,4 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-anathema-xlat = { path = "/home/stela/src/anathema-core/crates/anathema-xlat" }
+anathema-xlat = { path = "../../../../crates/anathema-xlat" }
+
+[workspace]
