@@ -16,7 +16,7 @@ Open work, roughly in order. Pick one and say so in `dev-talk`.
 - [ ] **AMD multi-core.** Update 2026-12-01: in QEMU (WHPX, EPYC-Rome, `-smp 4`) dropping `cpus=1` already works with the current patches: cpus 1 to 3 start and the boot reaches the Language Chooser. Each core shows up as its own package; real topology and the Ryzen are still open. Before: In QEMU the kernel divides by zero while sizing the CPU topology on the EPYC model. The AMD patches avoid it by reporting one core and one thread (`cpus=1`, MSR 0x35 and two topology patches), so real Ryzen runs on one core too. See `docs/notes/amd-patches-review-ee87577.md`.
 - [ ] **Real hardware.** First tests on an AMD Ryzen PC: the kernel and launchd boot, WindowServer doesn't (see above). More boards, NVMe and USB wanted, with notes in `hardware-support`.
 - [ ] **AMFI.** The AMFI stand-in returns 0 everywhere; a more faithful stub or the real thing would help.
-- [ ] **NVRAM and EFI runtime.** Proper runtime services instead of the stub table.
+- [ ] **NVRAM and EFI runtime.** `crates/anathema-xboot/src/runtime.rs` now provides working `GetTime`, `SetTime`, `GetVariable`, `GetNextVariableName`, `SetVariable`, `QueryVariableInfo`, `GetNextHighMonotonicCount`, and `ResetSystem` backed by an in-memory NVRAM store seeded from UEFI variables and `boot-args`. Persistent NVRAM storage across reboots is still open.
 - [ ] **Wi-Fi, audio, Bluetooth.** Not started.
 
 ## Tooling
