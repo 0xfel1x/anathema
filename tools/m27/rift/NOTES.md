@@ -190,3 +190,21 @@ completions) and break down which VBL notifications reach userland.
   compile). Re-signing the stand-in with 27's WindowServer entitlements (aiyan) did not stop the abort.
 - Display pipe: "WSDisplayPipeTransactionEnd returned error e00002d8" = kIOReturnNotReady because the pipe is not active
   until init_framebuffer_resource (pipe+0x298); also needs accelerator flag 0xc78 bit 1.
+
+## 2026-12-03 early morning: first frames, macOS 27 Installer on screen
+
+- **WindowServer abort** (found by aiyan via StandardErrorPath): `Assertion failed: (r.update ()->_backdrop_invalidations_finalized),
+  function prepare_layers_roi, file ogl-layer.cpp`. Skipping it (aiyan's fix63, here ff17, cache 0x11026c50) only turns it
+  into a SIGSEGV further on.
+- **Fix: QuartzCore switches** for WindowServer: `CA_DISABLE_DIRTY_REGIONS=1 CA_DISABLE_BACKDROP_CACHE=1
+  CA_DISABLE_WINDOW_FLATTENING=1 CA_DISABLE_OCCLUSION_CULLING=1 CA_ALWAYS_RENDER=1` (`launchctl setenv`, then
+  `launchctl kill SIGKILL system/com.apple.WindowServer`). b62: first composited frame (red NSWindow + cursor), `shots/`.
+  Putting them in the WindowServer plist (ff18) made the boot WindowServer draw nothing on this setup (works on debian);
+  ff19 reverts it. Here a WindowServer restart after boot plus one regular-app window first is what works.
+- **Page flip**: half-drawn windows until page flip is off: `SLSSetDebugOptions(0x80000048)` from a client signed with
+  com.apple.private.CoreGraphics.debugging (ff20: /usr/local/bin/osadbg, osascript copy). Returns 0, full redraw.
+- **Installer**: /System/Library/CoreServices/Installer.app with a payload-free flat package built with xar (`pkg/src`,
+  `cmd2.sh` puts it on the cmd disk). b74 screenshot: complete "Install Anathema" window, macOS 27 Installer UI.
+  Installer Progress on this target is the stock RunAtLoad job, idle without an installer client (IASUnifiedProgress).
+- Partial redraws after the first frame: the kext's dp_resBlit was copying an old IOAccel resource over VRAM at 20 Hz;
+  disabled.
