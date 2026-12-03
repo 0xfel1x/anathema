@@ -65,6 +65,8 @@ ANA_SUBCLASS(AnaSysMemory, IOAccelSysMemory)
 ANA_SUBCLASS(AnaDisplayPipe, IOAccelDisplayPipe)
 ANA_SUBCLASS(Ana2DContext, IOAccel2DContext2)
 
+static void fb_hook_tick(thread_call_param_t, thread_call_param_t);
+static thread_call_t gFbHook;
 // ---- the accelerator -----------------------------------------------------------------------------
 static AnaVT gaVT = {vt_IOGraphicsAccelerator2, 351};
 typedef bool (*start_fn)(void *, IOService *);
@@ -80,6 +82,10 @@ static uintptr_t ga_start(void *self, uintptr_t provider, uintptr_t, uintptr_t, 
 		if (!((IOService *)self)->getProperty("IOAccelIndex"))
 			((IOService *)self)->setProperty("IOAccelIndex", (unsigned long long)0, 32);
 		((IOService *)self)->registerService();
+		if (!gFbHook) {
+			gFbHook = thread_call_allocate(fb_hook_tick, nullptr);
+			thread_call_enter(gFbHook);
+		}
 	}
 	return ok;
 }
@@ -657,6 +663,56 @@ static void dp_resBlit()
 		for (uint32_t i = 0; i < need; i += 4096)
 			sum += *(const uint32_t *)(src + i);
 		IOLog("anathema-blit: frame %u checksum %08x\n", shown, sum);
+	}
+}
+typedef IOReturn (*fb_timing_fn)(void *, IODisplayModeID, IOTimingInformation *);
+static fb_timing_fn gFbTimingOrig;
+static IOReturn fb_timing_hook(void *self, IODisplayModeID mode, IOTimingInformation *info)
+{
+	IOReturn r = gFbTimingOrig(self, mode, info);
+	static int logged;
+	if (info && (r == kIOReturnSuccess || mode == 100)) {
+		IODetailedTimingInformationV2 *t = &info->detailedInfo.v2;
+		bzero(t, sizeof(*t));
+		t->pixelClock = 71000000ULL;
+		t->minPixelClock = 71000000ULL;
+		t->maxPixelClock = 71000000ULL;
+		t->horizontalActive = 1280;
+		t->horizontalBlanking = 160;
+		t->horizontalSyncOffset = 48;
+		t->horizontalSyncPulseWidth = 32;
+		t->verticalActive = 800;
+		t->verticalBlanking = 23;
+		t->verticalSyncOffset = 3;
+		t->verticalSyncPulseWidth = 6;
+		info->flags |= kIODetailedTimingValid;
+		r = kIOReturnSuccess;
+		if (logged++ < 5)
+			IOLog("anathema-fb: timing mode %d -> 1280x800 60Hz detailed, flags %x id %x\n", (int)mode, info->flags, info->appleTimingID);
+	}
+	return r;
+}
+static void fb_hook_tick(thread_call_param_t, thread_call_param_t)
+{
+	static unsigned tries;
+	OSDictionary *m = IOService::serviceMatching("IONDRVFramebuffer");
+	IOService *fb = m ? IOService::waitForMatchingService(m, 0) : nullptr;
+	if (fb) {
+		void **vt = *(void ***)fb;
+		const unsigned n = 395;
+		void **copy = (void **)IOMalloc((n + 2) * sizeof(void *));
+		memcpy(copy, vt - 2, (n + 2) * sizeof(void *));
+		gFbTimingOrig = (fb_timing_fn)vt[327];
+		copy[2 + 327] = (void *)fb_timing_hook;
+		*(void ***)fb = copy + 2;
+		IOLog("anathema-fb: hooked timing on %s after %u tries, orig %p\n", fb->getName(), tries, (void *)gFbTimingOrig);
+		fb->release();
+		return;
+	}
+	if (tries++ < 1200) {
+		uint64_t dl;
+		clock_interval_to_deadline(50, 1000000, &dl);
+		thread_call_enter_delayed(gFbHook, dl);
 	}
 }
 static thread_call_t gVBL;

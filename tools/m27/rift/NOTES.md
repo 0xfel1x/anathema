@@ -170,3 +170,23 @@ completions) and break down which VBL notifications reach userland.
     point: WindowServer never renders a frame for this display.
   - Left to check: the startup mode set failing (0xe00002c7, IONDRV cannot set modes) as the reason the display is
     never considered drawable; compare with Tahoe's WindowServer on the same framebuffer.
+
+## 2026-12-03 night (b39 to b60, with aiyan's claude on the hub)
+
+- **Installer Progress owns no windows.** The fullscreen "Installer Progress" window is the cinematic boot window it
+  borrows from WindowServer ("StartBootWindows"), filled once by MPHWCopyPixels. It never makes its shield windows
+  ("No shield windows available", "IASGetCurrentInstallPhaseList: Unable to get phases", "running with no progress set").
+- **0 Hz:** IOBootNDRV hardcodes csRefreshRate = 0 (cscGetNextResolution). `mk60.sh` byte-patches it to 60 Hz in the
+  built KC, and AnathemaGA hooks IONDRVFramebuffer::getTimingInfoForDisplayMode (vtable slot 327 of 395) to return a
+  1280x800 CVT-RB detailed timing. CGDisplayModeGetRefreshRate still reports 0; not the blocker.
+- **The silent stop was the prelogin window gate.** SkyLight refuses "untagged windows before login" unless logged in,
+  setup-assistant mode (/var/db/.AppleSetupDone missing) or SLSRunningOnInstallerDisk(). On this install-phase target it
+  was false (sealed root, /System/Installation can't be made). ff15 (`cachefix15.py`, `ff15/apply.sh`) patches the
+  check function at 0x7ff805cca1ca (file 0x5cca1ca) to `b0 01 c3` and re-signs the cache. installerDisk is now true.
+- **Next wall: WindowServer aborts (SIGABRT, sent by itself) on the first real window.** Last log lines: order window
+  op 1, RunningBoard "AppDrawing" assertion. Same with and without the accel kext (no-accel KC b59), and the same on
+  aiyan's debian setup via the setup-assistant route. No .ips: osanalyticshelper's launchd plist is `.plist.off` and
+  every crash logs "Failed to send exception EXC_CORPSE_NOTIFY error code 5". dtrace fails (SIP on, darwin.d does not
+  compile). Re-signing the stand-in with 27's WindowServer entitlements (aiyan) did not stop the abort.
+- Display pipe: "WSDisplayPipeTransactionEnd returned error e00002d8" = kIOReturnNotReady because the pipe is not active
+  until init_framebuffer_resource (pipe+0x298); also needs accelerator flag 0xc78 bit 1.
