@@ -26,7 +26,7 @@ Open work, roughly in order. Pick one and say so in `dev-talk`.
 - [x] Faster test loop: parallel emulator runs, disk snapshots.
 
 ## Good first issues
-- [ ] **GitHub Actions CI.** `.github/workflows/` is empty. Add a workflow running `cargo test --workspace`, `cargo fmt --check`, and `cargo clippy` on pull requests.
+- [x] **GitHub Actions CI.** Added `.github/workflows/ci.yml` building `anathema-xboot`/`anathema-boot` for UEFI and running host unit/integration tests on Linux, macOS, and Windows.
 - [x] **Fix `anathema-setup` Windows debug/test builds.** `crates/anathema-setup/build.rs` now falls back to the placeholder loader when `ANATHEMA_EFI` is unset in debug/test builds (release still requires it).
 - [x] **Clean up Cargo & clippy warnings.** Removed the ignored `[profile.release]` in `crates/anathema-setup/Cargo.toml`, fixed the `unreachable pattern` in `anathema-xlat`, and fixed `f32` fallback warnings in `anathema-setup`.
 - [x] **Triage `tools/` scripts.** Added `tools/README.md` summarizing the scripts by role (obsolete script archival/removal is still open).
