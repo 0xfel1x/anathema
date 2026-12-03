@@ -94,6 +94,24 @@ static mut PCT: u64 = 0;
 pub fn run_guest(ctx: &mut Ctx, stop_at: u64) {
     let pctrace = std::env::var_os("ANX_PCTRACE").is_some();
     loop {
+        let pc = ctx.pc;
+        if pc == stop_at {
+            return;
+        }
+        if pc == EXIT_PC {
+            eprintln!("anxrun: guest exited {}", ctx.x[0] as i32);
+            unsafe { exit(ctx.x[0] as i32) };
+        }
+        if !guest().in_code(pc) && pc != REV_EXIT {
+            let ret = ctx.x[30];
+            let sp = ctx.x[31];
+            let old = GSP.with(|s| s.get());
+            GSP.with(|s| s.set((sp - 512) & !15));
+            native_call(pc, ctx);
+            GSP.with(|s| s.set(old));
+            ctx.pc = ret;
+            continue;
+        }
         let budget = if pctrace && unsafe { PCT } < 3000 {
             unsafe { PCT += 1 };
             eprintln!("anxrun: pc {:x} sp {:x} x0 {:x} x1 {:x} lr {:x}", ctx.pc, ctx.x[31], ctx.x[0], ctx.x[1], ctx.x[30]);
