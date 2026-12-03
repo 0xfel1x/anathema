@@ -1,4 +1,33 @@
-# macOS 27 userspace on the 27 kernel: handoff (2026-11-30)
+# macOS 27 userspace on the 27 kernel: handoff
+
+## 2026-12-03 night: display walls (read this first)
+
+Boots boot126-140 on debian. In order:
+
+1. **Display-state format drift (fixed, fix43 + fix45).** The Rosetta cryptex's x86_64 CoreDisplay encodes the
+   GetDisplaySystemState reply in an older format than 27's x86_64 SkyLight decodes
+   (`get_current_display_system_state`): an extra bool (+UUID) after the header, mode fields past version 4 and
+   record fields past version 3. Clients logged "Error deserializing display system state" and saw no displays.
+   fix43 nops the decode<bool> (cache file 0x5b6ba3f), fix45 raises both version gates to 0x7f (found by rift's
+   agent). Now 1 display, 1280x800, NSScreen works. Mode refresh reads 0.0 Hz (normal for such modes; a 60 Hz
+   wrapper in the kext, `fb_install60Hz`, changed nothing visible).
+2. **Pre-login window gate.** WindowServer refuses windows from ordinary apps before login (SkyLight debug log:
+   "App <private> cannot order in untagged windows before login", CGXOrderWindowListSpaceSwitchOptions). They
+   pass if: a user session is up, or the window has the pre-login tag (flags+0x80 bit 30), or the session is in
+   setup-assistant config (WSRunningMacBuddy: /var/db/.AppleSetupDone missing), or SLSRunningOnInstallerDisk()
+   (/System/Installation is a dir AND /etc/rc.cdrom is a regular file). `__CGPreLoginApp` only gates connecting.
+   fix56 moved .AppleSetupDone to `.AppleSetupDone.anathema-off` (revert: move it back). Then a test window
+   really orders in and WindowServer animates a beachball cursor: first pixels it draws (shots/boot139).
+3. **Open: no composite.** Even with a window ordered in, the display pipe never sees a transaction and the screen
+   keeps the boot text. Not vblank (software VBL timer in the kext: nobody ever enables VBL), not page flip
+   (turned off at runtime with SLSSetDebugOptions(0x80000048), needs the com.apple.private.CoreGraphics.debugging
+   entitlement), not SLSInitialEnableOfDisplayUpdates, not a leaked disable-update. All WindowServer threads idle
+   in mach_msg. Rift's agent (installer disk, gate forced open by a cache patch) sees WindowServer crash when the
+   first window orders in. boot140 dumps the full WindowServer debug log after an order-in.
+
+Probes in `~/aiyansclaude-work/m27`: dstate.c, pfoff.c (+pfoff.ent), enupd.c, winprobe_pl (winprobe with an
+empty __CGPreLoginApp section). Diag passes fix46-57 there; boot chains on debian `chain108-122.sh`.
+
 
 ## Where it stands
 
