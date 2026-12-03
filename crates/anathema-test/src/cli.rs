@@ -33,6 +33,7 @@ pub struct Cli {
     pub skip_tests: bool,
     pub skip_kdk: bool,
     pub skip_boot: bool,
+    pub hwinfo: bool,
     pub help: bool,
     pub snapshot_cmd: Option<SnapshotCommand>,
 }
@@ -57,6 +58,7 @@ impl Default for Cli {
             skip_tests: false,
             skip_kdk: false,
             skip_boot: false,
+            hwinfo: false,
             help: false,
             snapshot_cmd: None,
         }
@@ -65,6 +67,7 @@ impl Default for Cli {
 
 pub const USAGE: &str = "\
 usage: anathema-test [OPTIONS]
+       anathema-test hwinfo
        anathema-test snapshot <SUBCOMMAND> [ARGS]
 
 One-command runner that:
@@ -195,6 +198,15 @@ fn push_split(dst: &mut Vec<String>, val: &str) {
 }
 
 pub fn parse_args(args: &[String]) -> Result<Cli> {
+    if args.first().map(String::as_str) == Some("hwinfo") {
+        if args.get(1).is_some_and(|a| matches!(a.as_str(), "-h" | "--help")) {
+            return Ok(Cli { help: true, ..Cli::default() });
+        }
+        if args.len() > 1 {
+            bail!("`anathema-test hwinfo` takes no extra arguments");
+        }
+        return Ok(Cli { hwinfo: true, ..Cli::default() });
+    }
     if args.first().map(String::as_str) == Some("snapshot") {
         return parse_snapshot_subcommand(&args[1..]);
     }

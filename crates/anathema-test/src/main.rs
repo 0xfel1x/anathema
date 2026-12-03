@@ -2,6 +2,7 @@
 
 use anathema_test::cli::{expand_boot_specs, parse_args, SnapshotCommand, USAGE};
 use anathema_test::env::{default_cache_dir, find_qemu, find_qemu_img, find_repo_root, probe_host};
+use anathema_test::hwinfo;
 use anathema_test::qemu::{run_qemu_parallel, BootRunOutcome};
 use anathema_test::report::{render_markdown, ReportInput};
 use anathema_test::runner::{
@@ -71,6 +72,11 @@ fn run() -> Result<bool> {
     let cli = parse_args(&args)?;
     if cli.help {
         println!("{USAGE}");
+        return Ok(true);
+    }
+    if cli.hwinfo {
+        let info = hwinfo::collect();
+        print!("{}", hwinfo::render_hardware_report(&info));
         return Ok(true);
     }
     if let Some(sub) = cli.snapshot_cmd {
