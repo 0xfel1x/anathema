@@ -156,3 +156,17 @@ Open: what WindowServer/IOPresentment waits for before the first transaction (a 
 through client 2's fence port? a CoreDisplay state such as the failed startup mode set, IOReturn 0xe00002c7
 from IONDRV?). Next probe idea: log IOAccelDisplayPipe notify deliveries (signal_notify / fence port
 completions) and break down which VBL notifications reach userland.
+- **Boots b32 to b38 (no picture yet).**
+  - The guest is not frozen. WindowServer's spindump (`probe/r33.sh`) shows the main thread and the
+    CoreAnimation render-server thread idle in mach_msg: it is not blocked, it has nothing it thinks it must draw.
+  - IOSurfaceRoot (table at +0xd0, count +0xd8, lock +0x138) holds only two 512x512 BGRA surfaces. No screen-sized IOSurface.
+  - The 1280x800 buffer is the legacy IOAccelSurface WindowServer shapes on the accel (type 0 client). Its resource
+    is type 0x40; backing IOAccelSysMemory at resource+0x88 or +0x80; its IOGeneralMemoryDescriptor at sysmem+0xd0
+    (length at sysmem+0x40) = 4096000 bytes. The driver now maps it and copies it to VRAM at 20 Hz (`dp_resBlit`).
+    It stays all zero: WindowServer never draws into it. submitSwapCopy / copyToBuffer / 2D blit are never called.
+  - With the accelerator: CoreDisplay logs "Failed to create MetalDevice for accelerator" and disables OpenGL.
+  - Without the accelerator (`build3n.sh`, stick_m27n.img, b38): software compositor, same 5 windows incl. the
+    on-screen Installer Progress, and the framebuffer still shows the boot console. So both paths stop at the same
+    point: WindowServer never renders a frame for this display.
+  - Left to check: the startup mode set failing (0xe00002c7, IONDRV cannot set modes) as the reason the display is
+    never considered drawable; compare with Tahoe's WindowServer on the same framebuffer.

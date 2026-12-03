@@ -326,7 +326,30 @@ ANA_DEFINE_CLASS(AnaSurface, IOAccelSurface)
 
 // ---- resource: system memory only, no aperture, no device cache --------------------------------------
 static AnaVT rsVT = {vt_IOAccelResource2, 80};
-ANA_STUB(rs_rebuildPagingBuffer, "rs.rebuildPagingBuffer", 0)
+static OSObject *gRes[16];
+static OSObject *gBigRes;
+static unsigned gResN;
+static uintptr_t rs_rebuildPagingBuffer(void *self, uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t, uintptr_t)
+{
+	static int calls;
+	if (calls++ < 8)
+		IOLog("anathema-ga: rs.rebuildPagingBuffer(%lx, %lx, %lx) res %llx\n", a, b, c, (unsigned long long)self);
+	OSObject *r = (OSObject *)self;
+	if (c >= 0x1000 && !gBigRes) {
+		r->retain();
+		gBigRes = r;
+	}
+	for (unsigned i = 0; i < 16; i++)
+		if (gRes[i] == r)
+			return 0;
+	r->retain();
+	OSObject *old = gRes[gResN % 16];
+	gRes[gResN % 16] = r;
+	gResN++;
+	if (old)
+		old->release();
+	return 0;
+}
 static uintptr_t rs_levelOffset(void *, uintptr_t level, uintptr_t face, uintptr_t out, uintptr_t, uintptr_t)
 {
 	if (out)
@@ -421,10 +444,12 @@ static bool dp_mapVRAM(IOFramebuffer *fb)
 	return gScanout.base != nullptr;
 }
 
+static int gTxSeen;
 static uintptr_t dp_performTransaction(void *self, uintptr_t tx, uintptr_t, uintptr_t, uintptr_t, uintptr_t)
 {
 	static int calls;
 	bool log = calls++ < 6;
+	gTxSeen = 1;
 	IOFramebuffer *fb = fam_pipe_getFramebuffer(self);
 	void *sfc = fam_tx_getPlaneIOSurface((void *)tx, 0, 0);
 	if (!fb || !sfc) {
@@ -492,12 +517,163 @@ static uintptr_t dp_beginTransaction(void *self, uintptr_t ev, uintptr_t, uintpt
 // event source. There is no interrupt here, so a 60 Hz thread call stands in for it, starting a few seconds
 // after the pipe is created so init has finished.
 extern "C" void fam_dp_signalVBL(void *pipe, void *arg) asm("__ZN18IOAccelDisplayPipe18signalVBLInterruptEPv");
+extern "C" bool sfc_tryRetain(const void *s) asm("__ZNK9IOSurface9tryRetainEv");
+static IOService *gSurfRoot;
+static uint32_t gBlitID;
+static int gListLeft, gListRounds;
+__attribute__((unused)) static void dp_scanBlit()
+{
+	if (gTxSeen || !gVBLPipe)
+		return;
+	if (!gSurfRoot) {
+		OSDictionary *m = IOService::serviceMatching("IOSurfaceRoot");
+		if (!m)
+			return;
+		gSurfRoot = IOService::copyMatchingService(m);
+		m->release();
+		if (!gSurfRoot)
+			return;
+		IOLog("anathema-blit: IOSurfaceRoot %p\n", gSurfRoot);
+	}
+	if (!gScanout.base)
+		return;
+	uint8_t *root = (uint8_t *)gSurfRoot;
+	IOLock *lk = *(IOLock **)(root + 0x138);
+	void *best = nullptr;
+	uint32_t bestID = 0, count = 0, cand = 0, bestArea = 0;
+	static uint32_t lastCount;
+	IOLockLock(lk);
+	if (*(uint32_t *)(root + 0xd8) != lastCount) {
+		lastCount = *(uint32_t *)(root + 0xd8);
+		if (gListRounds < 6) {
+			gListRounds++;
+			gListLeft = 40;
+		}
+	}
+	void **tab = *(void ***)(root + 0xd0);
+	count = *(uint32_t *)(root + 0xd8);
+	for (uint32_t i = 1; tab && i < count; i++) {
+		void *sf = tab[i];
+		if (!sf || *(uint32_t *)((uint8_t *)sf + 0x10) != i)
+			continue;
+		uint32_t sw = sfc_getWidth(sf), sh = sfc_getHeight(sf);
+		if (gListLeft > 0 && sw * sh >= 256 * 256) {
+			gListLeft--;
+			IOLog("anathema-blit: surface %u %ux%u bpr %u fmt %08x\n", i, sw, sh, sfc_getBytesPerRow(sf),
+			      sfc_getPixelFormat(sf));
+		}
+		if (sw < 640 || sh < 400 || sw > gScanout.width * 2 || sh > gScanout.height * 2)
+			continue;
+		if (sfc_getBytesPerRow(sf) < sw * 4)
+			continue;
+		cand++;
+		if (sw * sh > bestArea || (sw * sh == bestArea && i > bestID)) {
+			bestArea = sw * sh;
+			bestID = i;
+			best = sf;
+		}
+	}
+	if (best && !sfc_tryRetain(best))
+		best = nullptr;
+	IOLockUnlock(lk);
+	if (!best)
+		return;
+	if (bestID != gBlitID) {
+		gBlitID = bestID;
+		IOLog("anathema-blit: showing surface %u (%u candidates of %u slots) fmt %08x bpr %u\n", bestID, cand,
+		      count, sfc_getPixelFormat(best), sfc_getBytesPerRow(best));
+	}
+	IOMemoryDescriptor *md = sfc_getMemoryDescriptor(best);
+	IOMemoryMap *map = md ? md->map() : nullptr;
+	if (map) {
+		uint32_t bpr = sfc_getBytesPerRow(best), off = sfc_getBaseOffset(best);
+		const uint8_t *src = (const uint8_t *)map->getVirtualAddress() + off;
+		uint64_t len = map->getLength();
+		uint32_t bw = sfc_getWidth(best), bh = sfc_getHeight(best);
+		uint32_t cols = (bw < gScanout.width ? bw : gScanout.width) * 4;
+		uint32_t rows = bh < gScanout.height ? bh : gScanout.height;
+		for (uint32_t y = 0; y < rows; y++) {
+			if (off + (uint64_t)y * bpr + cols > len)
+				break;
+			memcpy(gScanout.base + (size_t)y * gScanout.rowBytes, src + (size_t)y * bpr, cols);
+		}
+		map->release();
+	}
+	((OSObject *)best)->release();
+}
+static void dp_resBlit()
+{
+	if (gTxSeen || !gScanout.base)
+		return;
+	static IOMemoryDescriptor *curMD;
+	static IOMemoryMap *curMap;
+	static int logs;
+	uint64_t need = (uint64_t)gScanout.width * gScanout.height * 4;
+	IOMemoryDescriptor *best = nullptr;
+	unsigned bestIdx = 0;
+	static int dumped;
+	for (unsigned k = 0; !best && k < 17; k++) {
+		uint8_t *r = (uint8_t *)(k == 0 ? gBigRes : (k - 1 < gResN ? gRes[(gResN - k) % 16] : nullptr));
+		if (!r)
+			continue;
+		OSObject *sm = *(OSObject **)(r + 0x88);
+		if (!sm)
+			sm = *(OSObject **)(r + 0x80);
+		if ((uintptr_t)sm < 0xffffff8000000000ULL)
+			continue;
+		OSObject *mo = *(OSObject **)((uint8_t *)sm + 0xd0);
+		if ((uintptr_t)mo < 0xffffff8000000000ULL)
+			continue;
+		IOMemoryDescriptor *md = OSDynamicCast(IOMemoryDescriptor, mo);
+		if (k == 0 && dumped++ < 3)
+			IOLog("anathema-blit: big res type %u sysmem len %llu md %s len %llu\n", r[0x14],
+			      *(unsigned long long *)((uint8_t *)sm + 0x40), mo->getMetaClass()->getClassName(),
+			      md ? (unsigned long long)md->getLength() : 0ULL);
+		if (md && md->getLength() >= need) {
+			best = md;
+			bestIdx = k;
+		}
+	}
+	if (!best)
+		return;
+	if (best != curMD) {
+		if (curMap)
+			curMap->release();
+		curMap = best->map();
+		curMD = best;
+		if (logs++ < 6)
+			IOLog("anathema-blit: resource slot %u md %llx len %llu map %llx\n", bestIdx, (unsigned long long)best,
+			      (unsigned long long)best->getLength(), (unsigned long long)curMap);
+	}
+	if (!curMap)
+		return;
+	const uint8_t *src = (const uint8_t *)curMap->getVirtualAddress();
+	uint32_t cols = gScanout.width * 4;
+	for (uint32_t y = 0; y < gScanout.height; y++)
+		memcpy(gScanout.base + (size_t)y * gScanout.rowBytes, src + (size_t)y * cols, cols);
+	static unsigned shown;
+	if (shown++ % 600 == 0) {
+		uint32_t sum = 0;
+		for (uint32_t i = 0; i < need; i += 4096)
+			sum += *(const uint32_t *)(src + i);
+		IOLog("anathema-blit: frame %u checksum %08x\n", shown, sum);
+	}
+}
 static thread_call_t gVBL;
 static void dp_vbl_tick(thread_call_param_t, thread_call_param_t)
 {
 	static unsigned n;
 	if (gVBLPipe) {
 		fam_dp_signalVBL(gVBLPipe, nullptr);
+		if (!gScanout.base && n > 300 && n % 60 == 0) {
+			IOFramebuffer *fb = fam_pipe_getFramebuffer(gVBLPipe);
+			bool ok = fb && dp_mapVRAM(fb);
+			static int fails;
+			if (!ok && fails++ < 5)
+				IOLog("anathema-blit: map attempt at tick %u: fb %p failed\n", n, fb);
+		}
+		if (n % 3 == 0)
+			dp_resBlit();
 		if (n++ < 3)
 			IOLog("anathema-dp: vbl tick %u\n", n);
 	}
