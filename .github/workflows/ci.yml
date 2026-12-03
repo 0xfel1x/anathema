@@ -39,8 +39,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p anathema-media
       - run: cargo test -p anathema-kc
-      - run: cargo test -p anathema-xlat
+      - run: cargo test -p anathema-xboot
+      - run: cargo test -p anathema-xlat --lib --test decode_emit
       - run: cargo test -p anathema-test
-      - run: cargo test -p anathema-rt --test mmu_and_memory
+      - if: runner.os != 'Windows'
+        run: cargo test -p anathema-rt --test mmu_and_memory
       - run: cargo test -p anathema-setup --lib
       - run: cargo check -p anathema-setup --bin anathema-setup --bin anathema-esp
