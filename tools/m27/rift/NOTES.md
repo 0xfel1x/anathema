@@ -208,3 +208,10 @@ completions) and break down which VBL notifications reach userland.
   Installer Progress on this target is the stock RunAtLoad job, idle without an installer client (IASUnifiedProgress).
 - Partial redraws after the first frame: the kext's dp_resBlit was copying an old IOAccel resource over VRAM at 20 Hz;
   disabled.
+- **Input does not work yet.** `hidutil list` shows only IOHIDSystem: QEMU's USB mouse/keyboard match as USB devices
+  but nothing makes HID services of them. 27 has no kernel USB HID driver (USB HID moved to the DriverKit
+  AppleUserHIDDrivers dext), and driverkitd/dexts don't run here. So the cursor never moves and neither QEMU sendkey
+  nor CGEventPost reach the Installer. Next: run the HID dext, or add a virtual HID device (IOHIDUserDevice from a
+  daemon, or an IOHIDDevice in the kext fed by QEMU input).
+- Recipe that shows the Installer today (r68 minus nav): boot, `launchctl setenv` the 5 CA_ vars, kill WindowServer,
+  wait 45s, a JXA window first, Installer with the package, then page flip off from osadbg.
