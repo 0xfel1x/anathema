@@ -1,6 +1,52 @@
 # macOS 27 userspace on the 27 kernel: handoff
 
-## 2026-12-03 night: display walls (read this first)
+## 2026-12-04: loginwindow and the login panel (read this first)
+
+**The login panel draws (boot174):** clock, user `anathema`, password field. Up about 5 min after power-on; loginwindow
+and SecurityAgent keep the same pids (`shots/boot174_login_panel.png` on debian). The panel is 27's own SecurityAgent
+and loginwindow plugin on 27's WindowServer; launchd, loginwindow, logind, diskarbitrationd and the other arm-only
+executables are still Tahoe stand-ins. **Next:** log in (nobody has typed the password yet) and see how far the user
+session gets; Dock is expected to need work (it died in dyld on the arm-only `DynamicDesktop.framework`).
+
+Boots boot157-174 on debian (fix73-fix88, diag boots use `diag.img`). Apply scripts are in `fixes/`.
+
+1. **logind refused loginwindow (fixed, fix74).** `LFSMRegisterSessionOwner` answered 22 because the Tahoe logind
+   stand-in lacked 27's `com.apple.private.sessionowner.spi` / `sessionagent.spi` entitlements. Re-signing it with
+   27's logind entitlements (`fixes/fix74-logind.ent`) gives result 0. fix80 then removed the fix72 autologin,
+   which only made loginwindow restart ("Credentials could not be verified").
+2. **SecurityAgent vs authd (fixed, fix82 + loader).** Apple's SecurityAgent refuses our ad-hoc loginwindow
+   ("Unapproved caller"). Patching it (fix75) made authd reject it instead: for `system.login.console` authd wants
+   `identifier "com.apple.SecurityAgent" and anchor apple` (-60008), and loginwindow restarted every 30 s. fix82
+   puts Apple's SecurityAgent back, and the loader's opt-in `anxcsrint=1` boot-arg (set in debian's `xargs.txt`)
+   makes `csrctl` also report CSR_ALLOW_APPLE_INTERNAL, which SecurityAgent accepts as a trusted caller. loginwindow
+   now stays up. Trade-off: every program in the VM sees apple-internal as allowed.
+3. **AppSSODaemon crash loop (fixed, loader).** The panel's main thread blocked in `-[LUIUser isPSSOUser]` (sync
+   XPC to AppSSODaemon), which died with "Unable to get system volume len: -1" because `kern.bootuuid` was missing.
+   The loader now publishes `/chosen/boot-uuid` from the `boot-uuid=` boot-arg.
+4. **DiskArbitration message ids (fix88).** Next the panel blocked in `-[SKManager syncAllDisks]` (desktop picture)
+   while storagekitd logged "DASessionCreate failed, retrying" every second. diskarbitrationd is the Tahoe stand-in
+   (27's is arm64e-only) and 27 inserted two routines into the MIG subsystem: id 1 (CopyAllDiskDescriptions) and
+   id 18 (mkdirWithAuditToken). 27 id 0 = Tahoe 0, 2..17 = Tahoe id-1, 19..21 = Tahoe id-2 (checked against each
+   stub's request-size tests and the ids in 27's client). The daemon dispatches with `dispatch_mach_mig_demux`,
+   which indexes the routine table by msgh_id itself and never calls the subsystem's lookup function, so a first
+   patch of the lookup functions (fix87) did nothing. `fixes/fix88-patch-da.py` redirects the daemon's one call of
+   `dispatch_mach_mig_demux` into `fix88-demux27.S` (in `__TEXT` padding), which builds a 27-ordered 22-entry
+   table on the stack, and re-signs with Apple's identifier and entitlements. `fix88-demux27-test.c` tests it.
+   Original kept as `diskarbitrationd.tahoe`. The two new routines answer MIG_BAD_ID. After it, storagekitd,
+   SecurityAgent, loginwindow and others get sessions and `diskutil info /` works.
+
+Other jobs with a bad last exit in the boot171 census (not investigated): ValidUpdater, appleh13camerad,
+PreloginSystemBannerRenderer, iomfb_fdr_loader, corerepaird, MenuBarAgent, centaurid, XProtect, Kerberos
+digest-service, xprotectd, mds, AmbientDisplayAgent, apfsd, endpointsecurityd, peakpowermanagerd, appstored.
+
+Diag tooling: since fix81 `m27diag.sh` logs to `/var/tmp/m27diag.log` and copies it 1 MiB into a raw 16 MiB
+`diag.img` whose first bytes are `M27DIAGDISK` (console writes stop reaching serial once loginwindow starts). Read
+it with `tail -c +1048577 diag.img | tr -d '\000'`. Diag boot: `debian/diagboot.sh TAG` (ran as
+`chain155.sh` for boot173-174); it saves CPU registers to `TAG.stall` if the guest freezes (boot172 froze once about
+5 min in, no panic). `sample` takes 5-14 min to
+symbolicate on the single-CPU VM. The stick before the loader changes is `stick_m27.pre-csr.img`.
+
+## 2026-12-03 night: display walls
 
 Boots boot126-140 on debian. In order:
 
