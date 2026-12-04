@@ -66,7 +66,10 @@ unsafe fn find(v: Id, want: &str, button: Id, seen: &mut Vec<String>) -> Id {
     if is_kind(v, button) {
         let t = title(v);
         if t == want {
-            return v;
+            let en: unsafe extern "C" fn(Id, Id) -> u8 = std::mem::transmute(objc_msgSend as *const ());
+            if en(v, sel("isEnabled")) != 0 {
+                return v;
+            }
         }
         if !t.is_empty() {
             seen.push(t);
@@ -97,14 +100,29 @@ extern "C" fn fire(ctx: *mut c_void) {
         let wins = send0(app, "windows");
         let mut seen = vec![];
         let n = if wins.is_null() { 0 } else { count(wins) };
+        let key = send0(app, "keyWindow");
+        let mut order: Vec<Id> = vec![];
+        if !key.is_null() { order.push(key); }
         for i in 0..n {
             let w = send_idx(wins, "objectAtIndex:", i);
+            let sheet = send0(w, "attachedSheet");
+            if !sheet.is_null() { order.push(sheet); }
+            order.push(w);
+        }
+        for w in order {
             let root = send0(send0(w, "contentView"), "superview");
             let root = if root.is_null() { send0(w, "contentView") } else { root };
             let b = find(root, &job.title, button, &mut seen);
             if !b.is_null() {
-                eprintln!("anxrun: autoclick '{}' in window {} of {}", job.title, i, n);
-                send1(b, "performClick:", std::ptr::null_mut());
+                let act = send0(b, "action");
+                let tgt = send0(b, "target");
+                eprintln!("anxrun: autoclick '{}' -> invoke (tgt {} act {})", job.title, !tgt.is_null(), !act.is_null());
+                if !act.is_null() {
+                    let f: unsafe extern "C" fn(Id, Id, Id, Id, Id) -> Id = std::mem::transmute(objc_msgSend as *const ());
+                    f(app, sel("sendAction:to:from:"), act, tgt, b);
+                } else {
+                    send1(b, "performClick:", std::ptr::null_mut());
+                }
                 return;
             }
         }
