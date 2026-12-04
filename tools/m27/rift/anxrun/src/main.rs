@@ -1,3 +1,4 @@
+mod autoclick;
 mod abi;
 mod bundle;
 mod interp;
@@ -643,6 +644,7 @@ fn main() {
         eprintln!("usage: anxrun <arm64 mach-o> [args...]");
         unsafe { exit(2) };
     }
+    autoclick::arm();
     let mut g = Guest { images: vec![] };
     let exe = std::fs::canonicalize(&args[1]).unwrap().to_string_lossy().into_owned();
     // CoreFoundation takes the main bundle from CFProcessPath when it is set, so a guest
