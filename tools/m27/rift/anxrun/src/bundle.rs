@@ -68,7 +68,7 @@ fn loaded() -> &'static mut HashSet<String> {
 }
 
 /// True when the Mach-O at `path` has no x86_64 code, so native dlopen cannot load it.
-fn guest_only(path: &str) -> bool {
+pub fn guest_only(path: &str) -> bool {
     let b = match std::fs::read(path) {
         Ok(b) if b.len() >= 8 => b,
         _ => return false,
@@ -218,5 +218,46 @@ pub fn install(ld: Loader, main_exe: &str) {
         ORIG_PRINCIPAL = swz(class_getInstanceMethod(cls, sel("principalClass")), principal_class as *const c_void);
         ORIG_FOR_CLASS = swz(class_getClassMethod(cls, sel("bundleForClass:")), bundle_for_class as *const c_void);
         let _ = object_getClass;
+    }
+}
+
+/// SMJobSubmit job dictionary: when the job's program is arm64-only, return a copy that
+/// runs it under this anxrun (Program = anxrun, ProgramArguments = [anxrun, original...]),
+/// so launchd can start the installer's helper (osinstallersetupd) on x86.
+pub fn rewrite_job(dict: Id) -> Id {
+    unsafe {
+        if dict.is_null() {
+            return dict;
+        }
+        let args = msg1(dict, "objectForKey:", nsstring("ProgramArguments"));
+        let prog = to_string(msg1(dict, "objectForKey:", nsstring("Program")));
+        let first = if args.is_null() { None } else { to_string(msg0(args, "firstObject")) };
+        let exe = match prog.or(first) {
+            Some(p) => p,
+            None => return dict,
+        };
+        if !guest_only(&exe) {
+            return dict;
+        }
+        let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        let m = msg0(dict, "mutableCopy");
+        let na = msg0(objc_getClass(b"NSMutableArray\0".as_ptr() as _), "array");
+        msg1(na, "addObject:", nsstring(&me));
+        if args.is_null() {
+            msg1(na, "addObject:", nsstring(&exe));
+        } else {
+            let n = msg0(args, "count") as usize;
+            for k in 0..n {
+                let f: extern "C" fn(Id, Id, usize) -> Id = std::mem::transmute(objc_msgSend as *const c_void);
+                let a = f(args, sel("objectAtIndex:"), k);
+                // ProgramArguments[0] is argv[0]; anxrun wants the real path there.
+                msg1(na, "addObject:", if k == 0 { nsstring(&exe) } else { a });
+            }
+        }
+        let f: extern "C" fn(Id, Id, Id, Id) = std::mem::transmute(objc_msgSend as *const c_void);
+        f(m, sel("setObject:forKey:"), na, nsstring("ProgramArguments"));
+        f(m, sel("setObject:forKey:"), nsstring(&me), nsstring("Program"));
+        eprintln!("anxrun: SMJobSubmit {} -> under {}", exe, me);
+        m
     }
 }

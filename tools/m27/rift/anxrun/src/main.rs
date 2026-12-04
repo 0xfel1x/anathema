@@ -493,6 +493,9 @@ pub fn native_call(f: u64, ctx: &mut Ctx) {
     for k in 0..8 {
         fa[k] = u64::from_le_bytes(ctx.q[k][..8].try_into().unwrap());
     }
+    if name == "SMJobSubmit" {
+        ctx.x[1] = bundle::rewrite_job(ctx.x[1] as *mut c_void) as u64;
+    }
     // ANX_DENY=f1,f2: refuse these native calls (return 0). For test runs on a real Mac,
     // where the installer would otherwise submit its launchd helper (SMJobSubmit).
     if let Ok(deny) = std::env::var("ANX_DENY") {

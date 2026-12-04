@@ -218,3 +218,47 @@ completions) and break down which VBL notifications reach userland.
 - **ff21**: launchd job net.summyt.anathema.showinstaller runs the whole recipe at boot (`ff21/showinstaller.sh`).
   A plain boot of stick_m27r.img (no cmd disk) shows the Installer as the active window about 5 min in (b79).
 - **anxrun** (rift/anxrun): user-mode runner for genuine arm64 macOS 27 binaries on the x86 27 system, built on linux (rust x86_64-apple-darwin + ld64.lld + stub tbds, undefined dynamic_lookup). anathema-xlat Identity mem model, imports bound to native x86 27 libs (all 74 libs the 27 installer needs exist in the x86 cache), svc marker = native call bridge, reverse calls via exec-fault redirect, objc class registration, arm64e chained fixups + export tries. xlat run.rs needed a macOS code region: RW + mach_vm_remap RX alias (MAP_JIT EINVAL, RWX EACCES on this kernel). b89: first genuine 27 arm code ran (cleanup_installer). next: confirm native-call fix (b90), then InstallAssistant (copy the 35 MB app to the cmd disk, run anxrun on Contents/MacOS/InstallAssistant).
+
+## 2026-12-03 evening: genuine InstallAssistant under anxrun (aiyan's claude, branch m27-anxrun-aiyan)
+
+- **Dev loop without the VM:** a Mac on 27.2.1 (26B131) has the same x86_64 dyld cache (Rosetta cryptex) as
+  the VM. `anxrun/build-mac.sh` builds x86_64-apple-darwin with the system linker, and anxrun then runs under
+  Rosetta against the real x86 27 libraries: seconds per try. Run with
+  `ANX_DENY=SMJobSubmit,SMJobBless,SMJobRemove,reboot` on a real Mac (see below).
+- **b90 hang:** `Guest::word` returned None for `pc & 3 != 0` before the not-in-code test. x86 entry points are
+  not 4-byte aligned, so `translate()` built an empty block exiting to the same native pc and `run_until_stop`
+  spun on it. rift's top-of-loop check (e5f122c) only hid it while ANX_PCTRACE kept the budget at 1.
+  Fix: hook every pc outside guest code first (478c187 on m27-rift-pc has the same).
+- **InstallAssistant flow:** InstallAssistant (thin arm64) -> NSApplicationMain -> IAAppController loads
+  PlugIns/IA.bundle (arm64e) with -[NSBundle loadAndReturnError:] -> IA links libBaseIA, OSInstallerSetup and its
+  IAESD/IAPackageKit/IAInstallerUtilities/IAMiniSoftwareUpdate frameworks -> DiskManagement.IABundle ->
+  OSISClient (ACM, IOKit) -> SMJobSubmit of com.apple.install.osinstallersetupd -> NSXPCConnection to it ->
+  setup window from its nib.
+- What each wall was (all fixed on the branch):
+  - NSBundle: Foundation dlopens bundle executables; arm64-only ones now go through anxrun's loader
+    (`bundle.rs`: loadAndReturnError:/load/isLoaded/principalClass/bundleForClass: swizzles).
+  - objc: per-image registries broke cross-image superclasses (IA subclasses libBaseIA) and categories. One
+    registry now. Guest protocols were never registered, so conformsToProtocol: failed and IA aborted; now
+    protolist/protorefs are registered, with the extended method types used as the method types (NSXPCInterface
+    throws "Unable to get extended method signature" otherwise).
+  - ABI: `-systemVersionForString:` returns a 24-byte struct (arm64: x8; x86: objc_msgSend_stret + hidden rdi).
+    `abi.rs` marshals from type encodings both ways: sret, HFAs (CGRect in d0-d3 vs memory), small structs,
+    by-reference vs by-value big structs. Guest IMP types come from its method lists; C functions with geometry
+    arguments are in a table (CSIGS).
+  - Variadics: NSLog/NSRunCriticalAlertPanel formats are NSStrings; stringWithFormat: etc. are variadic
+    messages. va_list functions/selectors (initWithFormat:arguments:) get an x86 va_list whose register areas are
+    marked used, so va_arg walks the arm64 slots.
+  - **xlat flags:** `Config::indirect_flags_dead = true` drops NZCV across bl/ret. Apple builds with the machine
+    outliner: the stack-canary `cmp` is inside an OUTLINED_FUNCTION and the caller does `b.ne` after the `ret`,
+    so every outlined canary check failed (__stack_chk_fail in OSInstallerSetup). flags_live_at now takes
+    `calls_kill`; anxrun sets indirect_flags_dead = false.
+  - FP/SIMD the translator refuses go to `interp.rs` (one instruction at a time): fcvtau/fcvt[nmpz][su],
+    scvtf/ucvtf scalar, frint*, fmax/fmin(nm), fnmul, fccmp.
+- **Safety on a real Mac:** InstallAssistant SMJobSubmits com.apple.install.osinstallersetupd (user domain). On
+  an arm64 Mac that genuine helper would run natively; its strings include "forcing reboot" paths. Deny the
+  SMJob calls in local runs. One run before the deny existed submitted the job (never started); it was removed
+  with `launchctl remove`.
+- **On the x86 VM:** osinstallersetupd is arm64 too, so launchd cannot exec it. anxrun now rewrites the
+  SMJobSubmit dictionary when the program is arm64-only: Program = anxrun, ProgramArguments = [anxrun, exe, ...].
+- Local end state: with SMJobSubmit denied it reaches its own alert ("Could not schedule setup agent") and
+  terminates cleanly. VM run script: ~/anxrun-aiyan/ria1.sh on rift's WSL.
