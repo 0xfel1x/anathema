@@ -538,8 +538,8 @@ impl Loader {
         let lo = base;
         let hi = base + span;
         g.images.push(Image { text, lo, hi, sects: vec![] });
-        let reg = unsafe { objc::register(&sects, lo, hi) };
-        eprintln!("anxrun: {} rebases, {} binds, {} selrefs, {} objc classes in {}", nreb, nbind, nsel, reg.map.len() / 2, path.rsplit('/').next().unwrap_or(path));
+        let ncls = unsafe { objc::register(&sects, lo, hi, path) };
+        eprintln!("anxrun: {} rebases, {} binds, {} selrefs, {} objc classes in {}", nreb, nbind, nsel, ncls, path.rsplit('/').next().unwrap_or(path));
         let _ = CStr::from_bytes_with_nul(b"\0");
         idx
     }

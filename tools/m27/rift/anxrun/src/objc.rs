@@ -16,6 +16,10 @@ extern "C" {
     fn objc_getProtocol(name: *const c_char) -> *mut c_void;
     fn sel_registerName(s: *const c_char) -> *mut c_void;
     fn sel_getName(s: *mut c_void) -> *const c_char;
+    fn objc_allocateProtocol(name: *const c_char) -> *mut c_void;
+    fn objc_registerProtocol(p: *mut c_void);
+    fn protocol_addProtocol(p: *mut c_void, add: *mut c_void);
+    fn protocol_addMethodDescription(p: *mut c_void, sel: *mut c_void, types: *const c_char, req: bool, inst: bool);
 }
 
 pub struct Sect {
@@ -34,15 +38,35 @@ unsafe fn rdi32(a: u64) -> i32 {
     *(a as *const i32)
 }
 
+/// Guest class/metaclass address -> runtime class, shared by every loaded image so a
+/// class in one guest image can subclass, or be referenced from, another
+/// (IA.bundle's classes subclass libBaseIA's).
 pub struct Reg {
     pub map: HashMap<u64, u64>,
-    lo: u64,
-    hi: u64,
+    /// Runtime class -> path of the guest image that defined it (for +bundleForClass:).
+    pub owner: HashMap<u64, String>,
+    /// Guest protocol_t address -> runtime Protocol.
+    pub protos: HashMap<u64, u64>,
+    /// Guest IMP -> its Objective-C type encoding (for typed reverse calls).
+    pub imp_types: HashMap<u64, Vec<u8>>,
+    /// Runtime classes in registration order.
+    pub order: Vec<u64>,
+    ranges: Vec<(u64, u64)>,
+    path: String,
 }
 
 impl Reg {
     fn guest(&self, a: u64) -> bool {
-        a >= self.lo && a < self.hi
+        self.ranges.iter().any(|&(lo, hi)| a >= lo && a < hi)
+    }
+}
+
+static mut REG: Option<Reg> = None;
+
+pub fn reg() -> &'static mut Reg {
+    unsafe {
+        let r = &mut *std::ptr::addr_of_mut!(REG);
+        r.get_or_insert_with(|| Reg { map: HashMap::new(), owner: HashMap::new(), protos: HashMap::new(), imp_types: HashMap::new(), order: vec![], ranges: vec![], path: String::new() })
     }
 }
 
@@ -67,6 +91,9 @@ unsafe fn add_methods(cls: *mut c_void, list: u64, replace: bool) -> usize {
         } else {
             (sel_registerName(rd(e) as *const c_char), rd(e + 8) as *const c_char, rd(e + 16))
         };
+        if !types.is_null() {
+            reg().imp_types.insert(imp, CStr::from_ptr(types).to_bytes().to_vec());
+        }
         if replace {
             class_replaceMethod(cls, sel, imp as *mut c_void, types);
         } else {
@@ -75,6 +102,73 @@ unsafe fn add_methods(cls: *mut c_void, list: u64, replace: bool) -> usize {
         n += 1;
     }
     n
+}
+
+/// Selector name and type string of each entry of a guest method list (either layout).
+unsafe fn method_entries(list: u64) -> Vec<(*mut c_void, *const c_char)> {
+    let mut v = vec![];
+    if list == 0 {
+        return v;
+    }
+    let ef = rd32(list);
+    let count = rd32(list + 4) as u64;
+    let small = ef & 0x8000_0000 != 0;
+    let direct = ef & 0x4000_0000 != 0;
+    let entsize = (ef & 0xfffc) as u64;
+    for i in 0..count {
+        let e = list + 8 + i * entsize;
+        if small {
+            let na = (e as i64 + rdi32(e) as i64) as u64;
+            let sel = if direct { sel_registerName(na as *const c_char) } else { rd(na) as *mut c_void };
+            v.push((sel, (e as i64 + 4 + rdi32(e + 4) as i64) as u64 as *const c_char));
+        } else {
+            v.push((sel_registerName(rd(e) as *const c_char), rd(e + 8) as *const c_char));
+        }
+    }
+    v
+}
+
+/// Make a guest protocol_t known to the runtime (or find the runtime's own of that
+/// name), so conformsToProtocol: and @protocol() comparisons see one object.
+unsafe fn register_protocol(r: &mut Reg, p: u64) -> u64 {
+    if let Some(&n) = r.protos.get(&p) {
+        return n;
+    }
+    let name = rd(p + 8) as *const c_char;
+    let existing = objc_getProtocol(name);
+    if !existing.is_null() {
+        r.protos.insert(p, existing as u64);
+        return existing as u64;
+    }
+    let np = objc_allocateProtocol(name);
+    if np.is_null() {
+        return 0;
+    }
+    r.protos.insert(p, np as u64);
+    let inh = rd(p + 16);
+    if inh != 0 {
+        for i in 0..rd(inh) {
+            let ip = rd(inh + 8 + i * 8);
+            let n = if r.guest(ip) { register_protocol(r, ip) } else { ip };
+            if n != 0 {
+                protocol_addProtocol(np, n as *mut c_void);
+            }
+        }
+    }
+    // Extended method types (with class names and block signatures, which NSXPCInterface
+    // requires) run parallel to the four method lists. A runtime-allocated protocol has
+    // no slot for them, so hand them over as the method types themselves.
+    let ext = if rd32(p + 64) >= 80 { rd(p + 72) } else { 0 };
+    let mut idx = 0u64;
+    for (off, req, inst) in [(24u64, true, true), (32, true, false), (40, false, true), (48, false, false)] {
+        for (sel, ty) in method_entries(rd(p + off)) {
+            let et = if ext != 0 { rd(ext + idx * 8) as *const c_char } else { std::ptr::null() };
+            protocol_addMethodDescription(np, sel, if et.is_null() { ty } else { et }, req, inst);
+            idx += 1;
+        }
+    }
+    objc_registerProtocol(np);
+    np as u64
 }
 
 unsafe fn register_class(r: &mut Reg, cls: u64) -> u64 {
@@ -118,8 +212,7 @@ unsafe fn register_class(r: &mut Reg, cls: u64) -> u64 {
         let cnt = rd(protos);
         for i in 0..cnt {
             let p = rd(protos + 8 + i * 8);
-            let pname = rd(p + 8) as *const c_char;
-            let np = objc_getProtocol(pname);
+            let np = if r.guest(p) { register_protocol(r, p) as *mut c_void } else { p as *mut c_void };
             if !np.is_null() {
                 class_addProtocol(nc, np);
             }
@@ -133,16 +226,37 @@ unsafe fn register_class(r: &mut Reg, cls: u64) -> u64 {
         }
     }
     eprintln!("anxrun: objc registered {} ({} methods, {} class methods)", CStr::from_ptr(name).to_string_lossy(), nm, ncm);
+    r.owner.insert(nc as u64, r.path.clone());
+    r.order.push(nc as u64);
     r.map.insert(cls, nc as u64);
     r.map.insert(meta, object_getClass(nc) as u64);
     nc as u64
 }
 
-pub unsafe fn register(sects: &[Sect], lo: u64, hi: u64) -> Reg {
-    let mut r = Reg { map: HashMap::new(), lo, hi };
+/// Register one image's classes and categories; returns how many classes it added.
+pub unsafe fn register(sects: &[Sect], lo: u64, hi: u64, path: &str) -> usize {
+    let r = reg();
+    r.ranges.push((lo, hi));
+    r.path = path.to_string();
+    let before = r.map.len();
+    let r = &mut *r;
+    for s in sects.iter().filter(|s| s.name == "__objc_protolist") {
+        for k in 0..s.size / 8 {
+            register_protocol(r, rd(s.addr + k * 8));
+        }
+    }
+    for s in sects.iter().filter(|s| s.name == "__objc_protorefs") {
+        for k in 0..s.size / 8 {
+            let slot = (s.addr + k * 8) as *mut u64;
+            let n = if r.guest(*slot) { register_protocol(r, *slot) } else { *slot };
+            if n != 0 {
+                *slot = n;
+            }
+        }
+    }
     for s in sects.iter().filter(|s| s.name == "__objc_classlist") {
         for k in 0..s.size / 8 {
-            register_class(&mut r, rd(s.addr + k * 8));
+            register_class(r, rd(s.addr + k * 8));
         }
     }
     for s in sects.iter().filter(|s| s.name == "__objc_catlist") {
@@ -169,5 +283,5 @@ pub unsafe fn register(sects: &[Sect], lo: u64, hi: u64) -> Reg {
         }
     }
     let _ = sel_getName;
-    r
+    (r.map.len() - before) / 2
 }

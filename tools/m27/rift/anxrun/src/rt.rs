@@ -91,9 +91,31 @@ pub fn thread_stack() -> u64 {
 
 static mut PCT: u64 = 0;
 
+/// ANX_RING: run one block at a time and remember the last guest block pcs (with x0, x1)
+/// so a fatal fault can say where the guest was.
+pub static mut RING: [(u64, u64, u64); 64] = [(0, 0, 0); 64];
+pub static mut RING_N: usize = 0;
+
+pub fn dump_ring() {
+    unsafe {
+        let n = RING_N;
+        for k in n.saturating_sub(64)..n {
+            let (pc, x0, x1) = RING[k % 64];
+            eprintln!("anxrun: ring pc {:x} x0 {:x} x1 {:x}", pc, x0, x1);
+        }
+    }
+}
+
 pub fn run_guest(ctx: &mut Ctx, stop_at: u64) {
     let pctrace = std::env::var_os("ANX_PCTRACE").is_some();
+    let ring = std::env::var_os("ANX_RING").is_some();
     loop {
+        if ring {
+            unsafe {
+                RING[RING_N % 64] = (ctx.pc, ctx.x[0], ctx.x[1]);
+                RING_N += 1;
+            }
+        }
         let pc = ctx.pc;
         if pc == stop_at {
             return;
@@ -115,6 +137,8 @@ pub fn run_guest(ctx: &mut Ctx, stop_at: u64) {
         let budget = if pctrace && unsafe { PCT } < 3000 {
             unsafe { PCT += 1 };
             eprintln!("anxrun: pc {:x} sp {:x} x0 {:x} x1 {:x} lr {:x}", ctx.pc, ctx.x[31], ctx.x[0], ctx.x[1], ctx.x[30]);
+            1
+        } else if ring {
             1
         } else {
             1 << 30
@@ -139,6 +163,9 @@ pub fn run_guest(ctx: &mut Ctx, stop_at: u64) {
                     continue;
                 }
                 let w = unsafe { *(pc as *const u32) };
+                if crate::interp::step(ctx, w) {
+                    continue;
+                }
                 eprintln!("anxrun: guest insn needs interp at {:x}: {:08x}", pc, w);
                 unsafe { exit(70) };
             }
@@ -160,6 +187,12 @@ pub fn run_guest(ctx: &mut Ctx, stop_at: u64) {
                 if pc == EXIT_PC {
                     eprintln!("anxrun: guest exited {}", ctx.x[0] as i32);
                     unsafe { exit(ctx.x[0] as i32) };
+                }
+                if guest().in_code(pc) && pc & 3 == 0 {
+                    let w = unsafe { *(pc as *const u32) };
+                    if crate::interp::step(ctx, w) {
+                        continue;
+                    }
                 }
                 eprintln!("anxrun: refused at {:x}: {}", pc, e);
                 unsafe { exit(71) };
@@ -223,6 +256,13 @@ pub extern "C" fn anx_reverse_rs(frame: *mut u64, target: u64, stk: *const u64) 
     ctx.x[31] = sp;
     ctx.x[30] = REV_EXIT;
     ctx.pc = target;
+    let types = crate::objc::reg().imp_types.get(&target).cloned();
+    let sig = types.as_deref().and_then(crate::abi::parse_sig).filter(|(r, a)| crate::abi::needs_marshal(r, a));
+    if let Some((ret, args)) = sig {
+        typed_reverse(frame, stk, &mut ctx, &ret, &args);
+        unlock();
+        return;
+    }
     if std::env::var_os("ANX_TRACE").is_some() {
         eprintln!("anxrun: reverse call {:x}({:x}, {:x})", target, ctx.x[0], ctx.x[1]);
     }
@@ -236,6 +276,59 @@ pub extern "C" fn anx_reverse_rs(frame: *mut u64, target: u64, stk: *const u64) 
     unlock();
 }
 
+/// Native caller -> guest method with a struct somewhere in its signature.
+fn typed_reverse(frame: *mut u64, stk: *const u64, ctx: &mut Ctx, ret: &crate::abi::Ty, args: &[crate::abi::Ty]) {
+    use crate::abi;
+    let mut xin = abi::X86In { gpr: [0; 6], sse: [0; 8], stack: stk as u64, gi: 0, si: 0, off: 0 };
+    unsafe {
+        for k in 0..6 {
+            xin.gpr[k] = *frame.add(k);
+        }
+        for k in 0..8 {
+            xin.sse[k] = *frame.add(6 + k);
+        }
+    }
+    let mem_ret = abi::x86_ret_memory(ret);
+    let hidden = if mem_ret {
+        xin.gi = 1;
+        xin.gpr[0]
+    } else {
+        0
+    };
+    let vals: Vec<Vec<u8>> = args.iter().map(|t| xin.read(t)).collect();
+    let mut ao = abi::ArmOut::new();
+    for (t, v) in args.iter().zip(&vals) {
+        ao.put(t, v);
+    }
+    let sp = ao.finish(ctx, ctx.x[31]);
+    ctx.x[31] = sp & !15;
+    let mut tmp = vec![0u8; ret.size() + 16];
+    if abi::arm_ret_indirect(ret) {
+        ctx.x[8] = if mem_ret { hidden } else { tmp.as_mut_ptr() as u64 };
+    }
+    if std::env::var_os("ANX_TRACE").is_some() {
+        eprintln!("anxrun: typed reverse {:x} ret {:?} args {}", ctx.pc, ret, args.len());
+    }
+    run_guest(ctx, REV_EXIT);
+    // x8 is scratch for the callee: an indirect result is already in place at the
+    // pointer passed in, and must not be read back through ctx.x[8].
+    let b = if abi::arm_ret_indirect(ret) { vec![] } else { abi::arm_get_ret(ctx, ret) };
+    unsafe {
+        if mem_ret {
+            if !abi::arm_ret_indirect(ret) {
+                std::ptr::copy_nonoverlapping(b.as_ptr(), hidden as *mut u8, b.len());
+            }
+            *frame = hidden;
+        } else {
+            let r = abi::x86_set_ret(ret, &b);
+            *frame = r[0];
+            *frame.add(1) = r[1];
+            *frame.add(6) = r[2];
+            *frame.add(7) = r[3];
+        }
+    }
+}
+
 extern "C" fn on_fault(_sig: c_int, _info: *mut c_void, uc: *mut c_void) {
     unsafe {
         let mc = *((uc as *mut u8).add(48) as *const *mut u64);
@@ -247,6 +340,7 @@ extern "C" fn on_fault(_sig: c_int, _info: *mut c_void, uc: *mut c_void) {
             return;
         }
         eprintln!("anxrun: fatal fault rip {:x} addr {:x}", rip, *(mc as *const u64).add(1));
+        dump_ring();
         exit(139);
     }
 }

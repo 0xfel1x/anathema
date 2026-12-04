@@ -279,7 +279,11 @@ fn is_interp(i: &Insn, cfg_sys: bool) -> bool {
     }
 }
 
-pub fn flags_live_at(f: &dyn Fetch, mut pc: u64, depth: u32) -> bool {
+/// Whether NZCV may be read at `pc` before being written. `calls_kill` treats calls,
+/// returns and indirect branches as ending flag liveness (true for normal compiler
+/// output; false for code built with the machine outliner, whose OUTLINED_FUNCTIONs can
+/// set flags for the caller or read the caller's).
+pub fn flags_live_at(f: &dyn Fetch, mut pc: u64, depth: u32, calls_kill: bool) -> bool {
     for _ in 0..8 {
         let w = match f.word(pc) {
             Some(w) => w,
@@ -294,12 +298,12 @@ pub fn flags_live_at(f: &dyn Fetch, mut pc: u64, depth: u32) -> bool {
             return false;
         }
         match i {
-            Insn::Bl { .. } | Insn::Ret { .. } | Insn::Br { .. } | Insn::Blr { .. } => return false,
+            Insn::Bl { .. } | Insn::Ret { .. } | Insn::Br { .. } | Insn::Blr { .. } => return !calls_kill,
             Insn::B { off } => {
                 if depth == 0 {
                     return true;
                 }
-                return flags_live_at(f, pc.wrapping_add(off as u64), depth - 1);
+                return flags_live_at(f, pc.wrapping_add(off as u64), depth - 1, calls_kill);
             }
             Insn::Bcond { .. } | Insn::Cbz { .. } | Insn::Tbz { .. } => return true,
             ref x if is_interp(x, false) => return true,
@@ -375,16 +379,16 @@ pub fn translate(cfg: &Config, f: &dyn Fetch, start: u64) -> Trace {
             _ => None,
         };
         if let Some(off) = t {
-            taken_live[k] = flags_live_at(f, pcs[k].wrapping_add(off as u64), 2);
+            taken_live[k] = flags_live_at(f, pcs[k].wrapping_add(off as u64), 2, cfg.indirect_flags_dead);
         }
     }
     let end_live = match insns.last() {
-        Some(Insn::B { off }) => flags_live_at(f, pcs[n - 1].wrapping_add(*off as u64), 2),
+        Some(Insn::B { off }) => flags_live_at(f, pcs[n - 1].wrapping_add(*off as u64), 2, cfg.indirect_flags_dead),
         Some(Insn::Bl { .. }) | Some(Insn::Ret { .. }) | Some(Insn::Br { .. }) | Some(Insn::Blr { .. }) => {
-            !cfg.indirect_flags_dead && !matches!(insns.last(), Some(Insn::Bl { .. }))
+            !cfg.indirect_flags_dead
         }
         _ => match stop_pc {
-            Some(p) => flags_live_at(f, p, 2),
+            Some(p) => flags_live_at(f, p, 2, cfg.indirect_flags_dead),
             None => true,
         },
     };
@@ -428,7 +432,7 @@ pub fn translate(cfg: &Config, f: &dyn Fetch, start: u64) -> Trace {
     }
     if !ended {
         if let Some(p) = stop_pc {
-            let lv = if n == 0 { true } else { flags_live_at(f, p, 2) };
+            let lv = if n == 0 { true } else { flags_live_at(f, p, 2, cfg.indirect_flags_dead) };
             t.exit_direct(p, None, lv);
         }
     }

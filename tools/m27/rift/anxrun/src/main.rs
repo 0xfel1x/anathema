@@ -1,3 +1,6 @@
+mod abi;
+mod bundle;
+mod interp;
 mod loader;
 mod objc;
 mod rt;
@@ -203,243 +206,117 @@ fn is_native_code(a: u64) -> bool {
     }
 }
 
-fn load(path: &str, g: &mut Guest) -> (u64, u64) {
-    let b = std::fs::read(path).expect("read macho");
-    let magic = rd_u32(&b, 0);
-    assert!(magic == 0xfeedfacf, "need thin arm64 mach-o, magic {:x}", magic);
-    let ncmds = rd_u32(&b, 16) as usize;
-    let mut off = 32;
-    let mut segs: Vec<Seg> = vec![];
-    let mut dylibs: Vec<String> = vec![];
-    let mut entryoff = 0u64;
-    let mut dyld_info = None;
-    for _ in 0..ncmds {
-        let cmd = rd_u32(&b, off);
-        let sz = rd_u32(&b, off + 4) as usize;
-        match cmd {
-            0x19 => {
-                let name = String::from_utf8_lossy(&b[off + 8..off + 24]).trim_end_matches('\0').to_string();
-                let nsect = rd_u32(&b, off + 64) as usize;
-                let mut sects = vec![];
-                for s in 0..nsect {
-                    let so = off + 72 + s * 80;
-                    let sn = String::from_utf8_lossy(&b[so..so + 16]).trim_end_matches('\0').to_string();
-                    sects.push((sn, rd_u64(&b, so + 32), rd_u64(&b, so + 40)));
-                }
-                segs.push(Seg { name, vmaddr: rd_u64(&b, off + 24), vmsize: rd_u64(&b, off + 32), fileoff: rd_u64(&b, off + 40), filesize: rd_u64(&b, off + 48), sects });
-            }
-            0xc | 0x80000018 | 0x8000001f | 0xd => {
-                let no = rd_u32(&b, off + 8) as usize;
-                let s = &b[off + no..off + sz];
-                let e = s.iter().position(|&c| c == 0).unwrap_or(s.len());
-                dylibs.push(String::from_utf8_lossy(&s[..e]).to_string());
-            }
-            0x80000028 => entryoff = rd_u64(&b, off + 8),
-            0x80000022 | 0x22 => {
-                dyld_info = Some((
-                    (rd_u32(&b, off + 8) as usize, rd_u32(&b, off + 12) as usize),
-                    (rd_u32(&b, off + 16) as usize, rd_u32(&b, off + 20) as usize),
-                    (rd_u32(&b, off + 24) as usize, rd_u32(&b, off + 28) as usize),
-                    (rd_u32(&b, off + 32) as usize, rd_u32(&b, off + 36) as usize),
-                ));
-            }
-            _ => {}
-        }
-        off += sz;
-    }
-    let mut text = vec![];
-    for s in &segs {
-        if s.vmsize == 0 || s.name == "__PAGEZERO" {
-            continue;
-        }
-        let at = s.vmaddr + SLIDE;
-        let p = unsafe { mmap(at as *mut u8, s.vmsize as usize, PROT_RW, MAP_PRIVATE_ANON_FIXED, -1, 0) };
-        assert!(p as u64 == at, "map {} at {:x} failed", s.name, at);
-        let n = s.filesize.min(s.vmsize) as usize;
-        unsafe { std::ptr::copy_nonoverlapping(b.as_ptr().add(s.fileoff as usize), p, n) };
-        for (sn, a, sz) in &s.sects {
-            if sn == "__text" || sn == "__stubs" || sn == "__objc_stubs" || sn == "__stub_helper" || sn == "__auth_stubs" {
-                text.push((a + SLIDE, a + SLIDE + sz));
-            }
-        }
-        eprintln!("anxrun: mapped {} {:x}+{:x}", s.name, at, s.vmsize);
-    }
-    let handles: Vec<*mut c_void> = dylibs
-        .iter()
-        .map(|d| {
-            let c = CString::new(d.as_str()).unwrap();
-            let h = unsafe { dlopen(c.as_ptr(), 9) };
-            if h.is_null() {
-                eprintln!("anxrun: dlopen failed {}", d);
-            }
-            h
-        })
-        .collect();
-    let seg_addr = |i: usize| segs[i].vmaddr + SLIDE;
-    if let Some((rebase, bind, weak, lazy)) = dyld_info {
-        let r = &b[rebase.0..rebase.0 + rebase.1];
-        let (mut p, mut seg, mut so) = (0usize, 0usize, 0u64);
-        let mut n = 0;
-        while p < r.len() {
-            let c = r[p];
-            p += 1;
-            let (op, imm) = (c & 0xf0, (c & 0x0f) as u64);
-            match op {
-                0x00 => break,
-                0x10 => {}
-                0x20 => {
-                    seg = imm as usize;
-                    so = uleb(r, &mut p);
-                }
-                0x30 => so += uleb(r, &mut p),
-                0x40 => so += imm * 8,
-                0x50 => {
-                    for _ in 0..imm {
-                        unsafe { *((seg_addr(seg) + so) as *mut u64) += SLIDE };
-                        so += 8;
-                        n += 1;
-                    }
-                }
-                0x60 => {
-                    let k = uleb(r, &mut p);
-                    for _ in 0..k {
-                        unsafe { *((seg_addr(seg) + so) as *mut u64) += SLIDE };
-                        so += 8;
-                        n += 1;
-                    }
-                }
-                0x70 => {
-                    unsafe { *((seg_addr(seg) + so) as *mut u64) += SLIDE };
-                    so += 8 + uleb(r, &mut p);
-                    n += 1;
-                }
-                0x80 => {
-                    let k = uleb(r, &mut p);
-                    let skip = uleb(r, &mut p);
-                    for _ in 0..k {
-                        unsafe { *((seg_addr(seg) + so) as *mut u64) += SLIDE };
-                        so += 8 + skip;
-                        n += 1;
-                    }
-                }
-                _ => panic!("rebase op {:x}", op),
-            }
-        }
-        eprintln!("anxrun: {} rebases", n);
-        for (tbl, lazyt) in [(bind, false), (weak, false), (lazy, true)] {
-            if tbl.1 == 0 {
-                continue;
-            }
-            let r = &b[tbl.0..tbl.0 + tbl.1];
-            let (mut p, mut seg, mut so, mut ord, mut add) = (0usize, 0usize, 0u64, 0i64, 0i64);
-            let mut sym = String::new();
-            let mut nb = 0;
-            let mut bindit = |seg: usize, so: u64, ord: i64, sym: &str, add: i64| {
-                let h = if ord > 0 { handles.get(ord as usize - 1).copied().unwrap_or(std::ptr::null_mut()) } else { std::ptr::null_mut() };
-                let s = sym.strip_prefix('_').unwrap_or(sym);
-                let c = CString::new(s).unwrap();
-                let mut a = if h.is_null() { unsafe { dlsym(-2isize as *mut c_void, c.as_ptr()) } } else { unsafe { dlsym(h, c.as_ptr()) } };
-                if a.is_null() {
-                    a = unsafe { dlsym(-2isize as *mut c_void, c.as_ptr()) };
-                }
-                if a.is_null() {
-                    eprintln!("anxrun: unresolved {}", sym);
-                }
-                unsafe { *((seg_addr(seg) + so) as *mut u64) = (a as i64 + add) as u64 };
-            };
-            while p < r.len() {
-                let c = r[p];
-                p += 1;
-                let (op, imm) = (c & 0xf0, (c & 0x0f) as u64);
-                match op {
-                    0x00 => {
-                        if !lazyt {
-                            break;
-                        }
-                    }
-                    0x10 => ord = imm as i64,
-                    0x20 => ord = uleb(r, &mut p) as i64,
-                    0x30 => ord = if imm == 0 { 0 } else { (imm as i64) | -16 },
-                    0x40 => {
-                        let e = r[p..].iter().position(|&x| x == 0).unwrap();
-                        sym = String::from_utf8_lossy(&r[p..p + e]).to_string();
-                        p += e + 1;
-                    }
-                    0x50 => {}
-                    0x60 => add = sleb(r, &mut p),
-                    0x70 => {
-                        seg = imm as usize;
-                        so = uleb(r, &mut p);
-                    }
-                    0x80 => so = so.wrapping_add(uleb(r, &mut p)),
-                    0x90 => {
-                        bindit(seg, so, ord, &sym, add);
-                        so += 8;
-                        nb += 1;
-                    }
-                    0xa0 => {
-                        bindit(seg, so, ord, &sym, add);
-                        so = so.wrapping_add(8 + uleb(r, &mut p));
-                        nb += 1;
-                    }
-                    0xb0 => {
-                        bindit(seg, so, ord, &sym, add);
-                        so += 8 + imm * 8;
-                        nb += 1;
-                    }
-                    0xc0 => {
-                        let k = uleb(r, &mut p);
-                        let skip = uleb(r, &mut p);
-                        for _ in 0..k {
-                            bindit(seg, so, ord, &sym, add);
-                            so += 8 + skip;
-                            nb += 1;
-                        }
-                    }
-                    _ => panic!("bind op {:x}", op),
-                }
-            }
-            eprintln!("anxrun: {} binds (lazy {})", nb, lazyt);
-        }
-    }
-    let mut nsel = 0;
-    for s in &segs {
-        for (sn, a, sz) in &s.sects {
-            if sn == "__objc_selrefs" {
-                for k in 0..(*sz / 8) {
-                    let slot = (a + SLIDE + k * 8) as *mut u64;
-                    unsafe {
-                        let name = *slot as *const c_char;
-                        *slot = sel_registerName(name) as u64;
-                    }
-                    nsel += 1;
-                }
-            }
-        }
-    }
-    eprintln!("anxrun: {} selrefs uniqued", nsel);
-    let text_base = segs.iter().find(|s| s.name == "__TEXT").map(|s| s.vmaddr + SLIDE).unwrap();
-    let lo = segs.iter().filter(|s| s.name != "__PAGEZERO" && s.vmsize > 0).map(|s| s.vmaddr + SLIDE).min().unwrap();
-    let hi = segs.iter().filter(|s| s.name != "__PAGEZERO").map(|s| s.vmaddr + s.vmsize + SLIDE).max().unwrap();
-    let sects: Vec<objc::Sect> = segs.iter().flat_map(|s| s.sects.iter().map(|(n, a, z)| objc::Sect { name: n.clone(), addr: a + SLIDE, size: *z })).collect();
-    let reg = unsafe { objc::register(&sects, lo, hi) };
-    eprintln!("anxrun: objc {} classes mapped", reg.map.len() / 2);
-    g.images.push(Image { text, lo, hi, sects });
-    (text_base, text_base + entryoff)
+/// How the variadic part of a call is laid out. arm64 Apple passes every variadic
+/// argument in 8-byte stack slots; x86_64 continues them in the free argument
+/// registers (ints in GPRs, doubles in XMMs) and then the stack, so the bridge has to
+/// know how many there are and which are floating point.
+#[derive(Clone, Copy)]
+enum Va {
+    /// printf-style C string format at this argument index.
+    CFmt(usize),
+    /// NSString/CFString format at this argument index.
+    ObjFmt(usize),
+    /// nil-terminated list of ids (the nil is passed too).
+    Nil,
+    /// this many extra integer arguments (open's mode, fcntl's arg).
+    Ints(usize),
 }
 
-const VARIADIC: &[(&str, usize)] = &[
-    ("printf", 1), ("fprintf", 2), ("sprintf", 2), ("snprintf", 3), ("asprintf", 2), ("dprintf", 2),
-    ("syslog", 2), ("NSLog", 1), ("open", 2), ("openat", 3), ("fcntl", 2), ("ioctl", 2),
-    ("CFStringCreateWithFormat", 3), ("err", 2), ("errx", 2), ("warn", 1), ("warnx", 1),
+/// (name, number of fixed arguments, layout of the rest)
+const VARIADIC: &[(&str, usize, Va)] = &[
+    ("printf", 1, Va::CFmt(0)), ("fprintf", 2, Va::CFmt(1)), ("sprintf", 2, Va::CFmt(1)),
+    ("snprintf", 3, Va::CFmt(2)), ("asprintf", 2, Va::CFmt(1)), ("dprintf", 2, Va::CFmt(1)),
+    ("__sprintf_chk", 4, Va::CFmt(3)), ("__snprintf_chk", 5, Va::CFmt(4)),
+    ("syslog", 2, Va::CFmt(1)), ("err", 2, Va::CFmt(1)), ("errx", 2, Va::CFmt(1)),
+    ("warn", 1, Va::CFmt(0)), ("warnx", 1, Va::CFmt(0)),
+    ("open", 2, Va::Ints(1)), ("openat", 3, Va::Ints(1)), ("fcntl", 2, Va::Ints(1)), ("ioctl", 2, Va::Ints(1)),
+    ("NSLog", 1, Va::ObjFmt(0)), ("CFStringCreateWithFormat", 3, Va::ObjFmt(2)),
+    ("CFStringAppendFormat", 3, Va::ObjFmt(2)),
+    ("NSRunAlertPanel", 5, Va::ObjFmt(1)), ("NSRunCriticalAlertPanel", 5, Va::ObjFmt(1)),
+    ("NSRunInformationalAlertPanel", 5, Va::ObjFmt(1)),
 ];
 
-fn fmt_kinds(fmt: *const c_char) -> Vec<bool> {
-    let mut out = vec![];
-    if fmt.is_null() {
-        return out;
+/// Functions taking a va_list, and the argument index of it.
+const VALIST: &[(&str, usize)] = &[
+    ("vprintf", 1), ("vfprintf", 2), ("vsprintf", 2), ("vsnprintf", 3), ("vasprintf", 2), ("vdprintf", 2),
+    ("__vsnprintf_chk", 5), ("__vsprintf_chk", 4), ("vsyslog", 2), ("verr", 2), ("verrx", 2), ("vwarn", 1),
+    ("vwarnx", 1), ("NSLogv", 1), ("CFStringCreateWithFormatAndArguments", 3), ("CFStringAppendFormatAndArguments", 3),
+];
+
+/// x86_64 SysV va_list. With gp_offset 48 and fp_offset 176 every register is marked
+/// used, so va_arg reads each argument from overflow_arg_area in 8-byte steps, which is
+/// exactly an arm64 Apple va_list (a pointer to 8-byte slots).
+#[repr(C)]
+struct X86VaList {
+    gp_offset: u32,
+    fp_offset: u32,
+    overflow_arg_area: u64,
+    reg_save_area: u64,
+}
+
+/// Index of the va_list argument of a message, for selectors whose last part is
+/// "arguments" (initWithFormat:arguments:, initWithFormat:locale:arguments:, raise:format:arguments:).
+fn msg_valist(sel: u64) -> Option<usize> {
+    if sel == 0 {
+        return None;
     }
-    let s = unsafe { CStr::from_ptr(fmt) }.to_bytes();
+    let s = unsafe { CStr::from_ptr(sel_getName(sel as *mut c_void)) }.to_str().ok()?;
+    let parts: Vec<&str> = s.trim_end_matches(':').split(':').collect();
+    if s.ends_with(':') && *parts.last()? == "arguments" {
+        Some(2 + parts.len() - 1)
+    } else {
+        None
+    }
+}
+
+extern "C" {
+    fn sel_getName(s: *mut c_void) -> *const c_char;
+    fn objc_msgSend();
+}
+
+/// Variadic layout of an Objective-C message from its selector: a part named ...Format:
+/// (stringWithFormat:, raise:format:, initWithFormat:locale:) takes a format and its
+/// arguments; a last part ending in Objects or ObjectsAndKeys takes a nil-terminated
+/// list. Selectors ending in arguments: take a va_list and are not variadic.
+fn msg_variadic(sel: u64) -> Option<(usize, Va)> {
+    if sel == 0 {
+        return None;
+    }
+    let s = unsafe { CStr::from_ptr(sel_getName(sel as *mut c_void)) }.to_str().ok()?;
+    if !s.ends_with(':') {
+        return None;
+    }
+    let parts: Vec<&str> = s.trim_end_matches(':').split(':').collect();
+    let last = *parts.last()?;
+    let nfixed = 2 + parts.len();
+    if last == "arguments" {
+        return None;
+    }
+    if let Some(i) = parts.iter().position(|p| p.ends_with("Format") || *p == "format") {
+        return Some((nfixed, Va::ObjFmt(2 + i)));
+    }
+    if last.ends_with("Objects") || last.ends_with("ObjectsAndKeys") {
+        return Some((nfixed, Va::Nil));
+    }
+    None
+}
+
+/// UTF-8 bytes of an NSString / CFString object.
+fn objstr(o: u64) -> Vec<u8> {
+    if o == 0 {
+        return vec![];
+    }
+    let f: extern "C" fn(u64, *mut c_void) -> *const c_char = unsafe { std::mem::transmute(objc_msgSend as *const c_void) };
+    let c = CString::new("UTF8String").unwrap();
+    let p = f(o, unsafe { sel_registerName(c.as_ptr()) });
+    if p.is_null() {
+        return vec![];
+    }
+    unsafe { CStr::from_ptr(p) }.to_bytes().to_vec()
+}
+
+fn fmt_kinds(s: &[u8]) -> Vec<bool> {
+    let mut out = vec![];
     let mut i = 0;
     while i < s.len() {
         if s[i] != b'%' {
@@ -471,6 +348,137 @@ fn fmt_kinds(fmt: *const c_char) -> Vec<bool> {
     out
 }
 
+const RECT: &str = "{CGRect={CGPoint=dd}{CGSize=dd}}";
+const PT: &str = "{CGPoint=dd}";
+const SZ: &str = "{CGSize=dd}";
+
+/// C functions that pass or return CG/NS geometry by value (no runtime type info exists
+/// for C functions, so their signatures are listed). Encodings use R/P/S for CGRect,
+/// CGPoint and CGSize.
+const CSIGS: &[(&str, &str)] = &[
+    ("NSRectFill", "vR"), ("NSFrameRect", "vR"), ("NSEraseRect", "vR"), ("NSRectClip", "vR"),
+    ("NSRectFillUsingOperation", "vRQ"), ("NSFrameRectWithWidth", "vRd"),
+    ("NSInsetRect", "RRdd"), ("NSOffsetRect", "RRdd"), ("NSIntegralRect", "RR"), ("NSIntegralRectWithOptions", "RRQ"),
+    ("NSUnionRect", "RRR"), ("NSIntersectionRect", "RRR"), ("NSContainsRect", "CRR"), ("NSIntersectsRect", "CRR"),
+    ("NSEqualRects", "CRR"), ("NSIsEmptyRect", "CR"), ("NSPointInRect", "CPR"), ("NSMouseInRect", "CPRC"),
+    ("NSEqualPoints", "CPP"), ("NSEqualSizes", "CSS"), ("NSDivideRect", "vR^R^RdQ"),
+    ("NSStringFromRect", "@R"), ("NSStringFromPoint", "@P"), ("NSStringFromSize", "@S"),
+    ("NSRectFromString", "R@"), ("NSPointFromString", "P@"), ("NSSizeFromString", "S@"),
+    ("NSDrawWindowBackground", "vR"), ("NSDrawButton", "vRR"), ("NSDrawGrayBezel", "vRR"),
+    ("CGRectInset", "RRdd"), ("CGRectOffset", "RRdd"), ("CGRectIntegral", "RR"), ("CGRectStandardize", "RR"),
+    ("CGRectUnion", "RRR"), ("CGRectIntersection", "RRR"), ("CGRectContainsRect", "CRR"),
+    ("CGRectIntersectsRect", "CRR"), ("CGRectContainsPoint", "CRP"), ("CGRectEqualToRect", "CRR"),
+    ("CGRectIsEmpty", "CR"), ("CGRectIsNull", "CR"), ("CGRectIsInfinite", "CR"), ("CGRectDivide", "vR^R^RdI"),
+    ("CGRectGetMinX", "dR"), ("CGRectGetMidX", "dR"), ("CGRectGetMaxX", "dR"), ("CGRectGetMinY", "dR"),
+    ("CGRectGetMidY", "dR"), ("CGRectGetMaxY", "dR"), ("CGRectGetWidth", "dR"), ("CGRectGetHeight", "dR"),
+    ("CGRectApplyAffineTransform", "RR{CGAffineTransform=dddddd}"), ("CGRectCreateDictionaryRepresentation", "^vR"),
+    ("CGPointEqualToPoint", "CPP"), ("CGSizeEqualToSize", "CSS"),
+    ("CGContextFillRect", "v^vR"), ("CGContextStrokeRect", "v^vR"), ("CGContextClearRect", "v^vR"),
+    ("CGContextClipToRect", "v^vR"), ("CGContextAddRect", "v^vR"), ("CGContextAddEllipseInRect", "v^vR"),
+    ("CGContextFillEllipseInRect", "v^vR"), ("CGContextStrokeRectWithWidth", "v^vRd"),
+    ("CGContextDrawImage", "v^vR^v"), ("CGContextGetClipBoundingBox", "R^v"), ("CGContextBeginTransparencyLayerWithRect", "v^vR^v"),
+    ("CGPathAddRect", "v^v^vR"), ("CGPathAddEllipseInRect", "v^v^vR"), ("CGPathCreateWithRect", "^vR^v"),
+    ("CGPathCreateWithEllipseInRect", "^vR^v"), ("CGPathCreateWithRoundedRect", "^vRdd^v"),
+    ("CGPathAddRoundedRect", "v^v^vRdd"), ("CGPathGetBoundingBox", "R^v"), ("CGPathGetPathBoundingBox", "R^v"),
+    ("CGPathContainsPoint", "C^v^vPC"), ("CGImageCreateWithImageInRect", "^v^vR"),
+    ("CGDisplayBounds", "RI"), ("CGRectMakeWithDictionaryRepresentation", "C^v^R"),
+];
+
+fn csig(name: &str) -> Option<(abi::Ty, Vec<abi::Ty>)> {
+    let s = CSIGS.iter().find(|(n, _)| *n == name)?.1;
+    let enc = s.replace('R', RECT).replace('P', PT).replace('S', SZ);
+    abi::parse_sig(enc.as_bytes())
+}
+
+/// Typed guest -> native call. Returns false when the signature needs nothing special
+/// (the caller then uses the generic register copy).
+fn typed_call(f: u64, name: &str, ctx: &mut Ctx) -> bool {
+    let is_super = name == "objc_msgSendSuper2";
+    let sig = if name == "objc_msgSend" || is_super {
+        let (recv, cls) = if is_super {
+            let sup = ctx.x[0];
+            if sup == 0 {
+                return false;
+            }
+            unsafe { (*(sup as *const u64), Some(*((sup + 8) as *const u64))) }
+        } else {
+            (ctx.x[0], None)
+        };
+        if recv == 0 && !is_super {
+            // Message to nil: zero every return register an arm64 caller might read.
+            ctx.x[0] = 0;
+            ctx.x[1] = 0;
+            for k in 0..4 {
+                ctx.q[k] = [0; 16];
+            }
+            return true;
+        }
+        match abi::method_types(recv, ctx.x[1], cls) {
+            Some(e) => match abi::parse_sig(&e) {
+                Some(s) => s,
+                None => return false,
+            },
+            None => return false,
+        }
+    } else {
+        match csig(name) {
+            Some(s) => s,
+            None => return false,
+        }
+    };
+    let (ret, args) = sig;
+    if !abi::needs_marshal(&ret, &args) {
+        return false;
+    }
+    let vals: Vec<Vec<u8>> = {
+        let mut ain = abi::ArmIn { ctx, ngrn: 0, nsrn: 0, stack: ctx.x[31], off: 0 };
+        args.iter().map(|t| ain.read(t)).collect()
+    };
+    let mem_ret = abi::x86_ret_memory(&ret);
+    let mut tmp = vec![0u8; ret.size() + 16];
+    let hidden = if !mem_ret {
+        0
+    } else if abi::arm_ret_indirect(&ret) {
+        ctx.x[8]
+    } else {
+        tmp.as_mut_ptr() as u64
+    };
+    let mut out = abi::X86Out::new();
+    if mem_ret {
+        out.gpr.push(hidden);
+    }
+    for (t, v) in args.iter().zip(&vals) {
+        out.put(t, v);
+    }
+    let func = if mem_ret && (name == "objc_msgSend" || is_super) {
+        let n = if is_super { "objc_msgSendSuper2_stret\0" } else { "objc_msgSend_stret\0" };
+        unsafe { dlsym(-2isize as *mut c_void, n.as_ptr() as *const c_char) as u64 }
+    } else {
+        f
+    };
+    let mut ia = [0u64; 6];
+    ia[..out.gpr.len()].copy_from_slice(&out.gpr);
+    let mut fa = [0u64; 8];
+    fa[..out.sse.len()].copy_from_slice(&out.sse);
+    if std::env::var_os("ANX_TRACE").is_some() {
+        eprintln!("anxrun: typed call {} {:x} ret {:?} args {} mem_ret {}", name, func, ret, args.len(), mem_ret);
+    }
+    let mut r = [0u64; 4];
+    rt::unlock();
+    unsafe { anx_call(func, ia.as_ptr(), fa.as_ptr(), out.stack.as_ptr(), out.stack.len() as u64, r.as_mut_ptr()) };
+    rt::lock();
+    if mem_ret {
+        if !abi::arm_ret_indirect(&ret) {
+            let b = unsafe { std::slice::from_raw_parts(hidden as *const u8, ret.size()) }.to_vec();
+            abi::arm_set_ret(ctx, &ret, &b);
+        }
+    } else {
+        let b = abi::x86_get_ret(&ret, r[0], r[1], r[2], r[3]);
+        abi::arm_set_ret(ctx, &ret, &b);
+    }
+    true
+}
+
 pub fn native_call(f: u64, ctx: &mut Ctx) {
     let mut ia = [0u64; 8];
     let mut fa = [0u64; 8];
@@ -485,21 +493,62 @@ pub fn native_call(f: u64, ctx: &mut Ctx) {
     for k in 0..8 {
         fa[k] = u64::from_le_bytes(ctx.q[k][..8].try_into().unwrap());
     }
-    let base_name = name.split('$').next().unwrap_or("").to_string();
-    if let Some(&(_, nfixed)) = VARIADIC.iter().find(|(n, _)| *n == base_name) {
-        let fmt = ctx.x[nfixed - 1] as *const c_char;
-        let kinds = fmt_kinds(fmt);
-        let mut gi = nfixed;
-        let mut fi = 0;
-        for k in 0..nfixed {
-            ia[k] = ctx.x[k];
+    // ANX_DENY=f1,f2: refuse these native calls (return 0). For test runs on a real Mac,
+    // where the installer would otherwise submit its launchd helper (SMJobSubmit).
+    if let Ok(deny) = std::env::var("ANX_DENY") {
+        let bn = name.split('$').next().unwrap_or("");
+        if !bn.is_empty() && deny.split(',').any(|d| d == bn) {
+            eprintln!("anxrun: denied {}", bn);
+            ctx.x[0] = 0;
+            return;
         }
+    }
+    if (name == "__stack_chk_fail" || name == "abort") && std::env::var_os("ANX_RING").is_some() {
+        rt::dump_ring();
+    }
+    {
+        let bn = name.split('$').next().unwrap_or("");
+        if msg_variadic(if bn.starts_with("objc_msgSend") { ctx.x[1] } else { 0 }).is_none() && typed_call(f, bn, ctx) {
+            return;
+        }
+    }
+    let base_name = name.split('$').next().unwrap_or("").to_string();
+    let spec = VARIADIC.iter().find(|(n, _, _)| *n == base_name).map(|&(_, n, v)| (n, v)).or_else(|| {
+        if base_name == "objc_msgSend" || base_name == "objc_msgSendSuper2" {
+            msg_variadic(ctx.x[1])
+        } else {
+            None
+        }
+    });
+    if let Some((nfixed, va)) = spec {
+        let slot = |k: usize| unsafe { *((sp + 8 * k as u64) as *const u64) };
+        // true = floating point, one entry per variadic argument
+        let kinds: Vec<bool> = match va {
+            Va::CFmt(i) => {
+                let p = ctx.x[i] as *const c_char;
+                if p.is_null() { vec![] } else { fmt_kinds(unsafe { CStr::from_ptr(p) }.to_bytes()) }
+            }
+            Va::ObjFmt(i) => fmt_kinds(&objstr(ctx.x[i])),
+            Va::Ints(n) => vec![false; n],
+            Va::Nil => {
+                let mut n = 0;
+                while slot(n) != 0 && n < 4096 {
+                    n += 1;
+                }
+                vec![false; n + 1]
+            }
+        };
         let mut gpr = [0u64; 6];
-        gpr[..nfixed.min(6)].copy_from_slice(&ia[..nfixed.min(6)]);
-        let nk = if kinds.is_empty() && (base_name == "open" || base_name == "openat" || base_name == "fcntl" || base_name == "ioctl") { 1 } else { kinds.len() };
-        for k in 0..nk {
-            let v = unsafe { *((sp + 8 * k as u64) as *const u64) };
-            let isf = kinds.get(k).copied().unwrap_or(false);
+        for k in 0..nfixed.min(6) {
+            gpr[k] = ctx.x[k];
+        }
+        for k in 6..nfixed.min(8) {
+            stk.push(ctx.x[k]);
+        }
+        let mut gi = nfixed.min(6);
+        let mut fi = 0;
+        for (k, &isf) in kinds.iter().enumerate() {
+            let v = slot(k);
             if isf && fi < 8 {
                 fa[fi] = v;
                 fi += 1;
@@ -519,9 +568,34 @@ pub fn native_call(f: u64, ctx: &mut Ctx) {
             stk.push(unsafe { *((sp + 8 * k) as *const u64) });
         }
     }
+    let valist = VALIST.iter().find(|(n, _)| *n == base_name).map(|&(_, i)| i).or_else(|| {
+        if base_name == "objc_msgSend" || base_name == "objc_msgSendSuper2" {
+            msg_valist(ctx.x[1])
+        } else {
+            None
+        }
+    });
+    let _va_keep;
+    if let Some(i) = valist {
+        let va = Box::new(X86VaList { gp_offset: 48, fp_offset: 176, overflow_arg_area: ctx.x[i], reg_save_area: 0 });
+        let p = &*va as *const X86VaList as u64;
+        if i < 6 {
+            ia[i] = p;
+        } else if i - 6 < stk.len() {
+            stk[i - 6] = p;
+        }
+        _va_keep = Some(va);
+    } else {
+        _va_keep = None;
+    }
     let mut out = [0u64; 4];
     if std::env::var_os("ANX_TRACE").is_some() {
-        eprintln!("anxrun: call {} {:x}({:x}, {:x}, {:x})", name, f, ia[0], ia[1], ia[2]);
+        let sel = if name.starts_with("objc_msgSend") && ia[1] > 0x1000 {
+            format!(" [{}]", unsafe { CStr::from_ptr(sel_getName(ia[1] as *mut c_void)) }.to_string_lossy())
+        } else {
+            String::new()
+        };
+        eprintln!("anxrun: call {}{} {:x}({:x}, {:x}, {:x})", name, sel, f, ia[0], ia[1], ia[2]);
     }
     rt::unlock();
     unsafe { anx_call(f, ia.as_ptr(), fa.as_ptr(), stk.as_ptr(), stk.len() as u64, out.as_mut_ptr()) };
@@ -540,10 +614,22 @@ fn main() {
     }
     let mut g = Guest { images: vec![] };
     let exe = std::fs::canonicalize(&args[1]).unwrap().to_string_lossy().into_owned();
+    // CoreFoundation takes the main bundle from CFProcessPath when it is set, so a guest
+    // app's executable (not anxrun's) decides +[NSBundle mainBundle]. Set it before
+    // anything can initialize CF.
+    if std::env::var_os("ANX_TRACE").is_some() {
+        // LOG_PERROR: guest syslog() output is copied to stderr.
+        extern "C" {
+            fn openlog(ident: *const c_char, opt: c_int, fac: c_int);
+        }
+        unsafe { openlog(std::ptr::null(), 0x20, 8) };
+    }
+    if std::env::var_os("CFProcessPath").is_none() {
+        std::env::set_var("CFProcessPath", &exe);
+    }
     let mut ld = loader::Loader::new(&exe);
     let idx = ld.load(&exe, &mut g);
     let entry = ld.images[idx].entry;
-    let _ = load;
     let stack_len = 8usize << 20;
     let stack = unsafe { mmap(std::ptr::null_mut(), stack_len, PROT_RW, MAP_PRIVATE_ANON, -1, 0) } as u64;
     let mut sp = stack + stack_len as u64 - 4096;
@@ -553,8 +639,13 @@ fn main() {
     let envp = [0u64];
     let apple = [0u64];
     sp &= !15;
-    let cfg = anathema_xlat::trans::Config::new(anathema_xlat::trans::MemModel::Identity);
+    let mut cfg = anathema_xlat::trans::Config::new(anathema_xlat::trans::MemModel::Identity);
+    // Apple's arm64 code is built with the machine outliner: an OUTLINED_FUNCTION can do
+    // the `cmp` of a stack-canary check and `ret`, with the caller's `b.ne` after the bl.
+    // Keep NZCV across calls and returns.
+    cfg.indirect_flags_dead = false;
     unsafe { rt::GUEST = Some(g) };
+    bundle::install(ld, &exe);
     rt::init(cfg);
     rt::lock();
     let mut ctx = rt::new_ctx();
