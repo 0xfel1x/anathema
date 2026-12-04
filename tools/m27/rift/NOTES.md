@@ -295,3 +295,13 @@ completions) and break down which VBL notifications reach userland.
 - ANX_TRACE now prints `anxrun: note <sel> <description>` for alert/error setters, and a rewritten launchd job gets
   ANX_TRACE=1 plus StandardErrorPath /tmp/anxrun-<label>.log. aiyan/ria4.sh collects those, the job's launchctl
   state and the anxrun/osinstallersetupd processes.
+- b101/b102: the alert is IAErrorDomain 102 ("This copy of the Install macOS 27 Golden Gate application is damaged")
+  on the VM too, and launchd ran the rewritten job: `com.apple.install.osinstallersetupd` runs = 1, last exit code 139
+  (anxrun's fatal-fault exit). Its trace (/tmp/anxrun-com.apple.install.osinstallersetupd.log): when the app connects,
+  the helper checks the client with `audit_token_to_au32` and faults (`rip 7ffa2b66f740 addr ffffffff`).
+- Root cause: audit_token_t (32 bytes) by value is a pointer in x0 on arm64 but a copy on the stack on x86_64; the
+  generic call path passed the pointer as the first out-pointer argument. Fix: audit_token_to_*,
+  SecTaskCreateWithAuditToken and the two responsibility_* calls osinstallersetupd makes are in CSIGS (K = audit
+  token), so typed_call marshals them. `tests/audit_token.c` (build with `clang -arch arm64 ... -lbsm`) prints the
+  same values under anxrun as natively.
+- A plain C guest (no Foundation) made bundle::install assert; it now dlopens Foundation first.

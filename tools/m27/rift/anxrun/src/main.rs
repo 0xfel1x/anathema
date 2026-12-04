@@ -382,11 +382,20 @@ const CSIGS: &[(&str, &str)] = &[
     ("CGPathAddRoundedRect", "v^v^vRdd"), ("CGPathGetBoundingBox", "R^v"), ("CGPathGetPathBoundingBox", "R^v"),
     ("CGPathContainsPoint", "C^v^vPC"), ("CGImageCreateWithImageInRect", "^v^vR"),
     ("CGDisplayBounds", "RI"), ("CGRectMakeWithDictionaryRepresentation", "C^v^R"),
+    // audit_token_t (K, 32 bytes) by value: a pointer in a register on arm64, a copy on the
+    // stack on x86_64. osinstallersetupd checks its XPC clients with these.
+    ("audit_token_to_au32", "vK^I^I^I^I^I^i^i^v"), ("audit_token_to_auid", "IK"), ("audit_token_to_euid", "IK"),
+    ("audit_token_to_egid", "IK"), ("audit_token_to_ruid", "IK"), ("audit_token_to_rgid", "IK"),
+    ("audit_token_to_pid", "iK"), ("audit_token_to_asid", "iK"), ("audit_token_to_pidversion", "iK"),
+    ("SecTaskCreateWithAuditToken", "^v^vK"),
+    // libquarantine responsibility calls in osinstallersetupd (argument use read from its arm64 code).
+    ("responsibility_get_responsible_audit_token_for_audit_token", "iK^K^v^v"),
+    ("responsibility_set_audittoken_responsible_for_caller", "iK"),
 ];
 
 fn csig(name: &str) -> Option<(abi::Ty, Vec<abi::Ty>)> {
     let s = CSIGS.iter().find(|(n, _)| *n == name)?.1;
-    let enc = s.replace('R', RECT).replace('P', PT).replace('S', SZ);
+    let enc = s.replace('R', RECT).replace('P', PT).replace('S', SZ).replace('K', "{audit_token_t=[8I]}");
     abi::parse_sig(enc.as_bytes())
 }
 

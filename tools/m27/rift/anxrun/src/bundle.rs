@@ -207,7 +207,16 @@ pub fn install(ld: Loader, main_exe: &str) {
         let set = loaded();
         set.insert(main_exe.to_string());
         LOADER = Some(ld);
-        let cls = objc_getClass(b"NSBundle\0".as_ptr() as _);
+        let mut cls = objc_getClass(b"NSBundle\0".as_ptr() as _);
+        if cls.is_null() {
+            // A guest without Foundation (a plain C tool) can still dlopen code that uses
+            // NSBundle later; load Foundation so the swizzles are in place.
+            extern "C" {
+                fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
+            }
+            dlopen(b"/System/Library/Frameworks/Foundation.framework/Foundation\0".as_ptr() as _, 1);
+            cls = objc_getClass(b"NSBundle\0".as_ptr() as _);
+        }
         let swz = |m: Id, imp: *const c_void| -> usize {
             assert!(!m.is_null());
             method_setImplementation(m, imp) as usize
