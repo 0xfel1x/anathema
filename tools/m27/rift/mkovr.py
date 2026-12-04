@@ -3,7 +3,7 @@ E3=os.path.expanduser('~/kdk3/kdk_files/System/Library/Extensions'); E2=os.path.
 OUT=os.path.expanduser('~/m27kc/ext_ovr'); os.makedirs(OUT,exist_ok=True)
 old=b'__ZN12IOUserClient21copyClientEntitlementEP4taskPKc\0'
 new=b'__ZN9OSBoolean11withBooleanEb\0'; new=new+b'\0'*(len(old)-len(new))
-want={'com.apple.filesystems.lifs':'lifs','com.apple.iokit.CoreAnalyticsFamily':'CoreAnalyticsFamily','com.apple.iokit.IOHIDFamily':'IOHIDFamily','com.apple.iokit.IOGraphicsFamily':'IOGraphicsFamily','com.apple.AppleGPUWrangler':'AppleGPUWrangler','com.apple.AppleGraphicsDeviceControl':'AppleGraphicsDeviceControl','com.apple.iokit.IOAcceleratorFamily2':'IOAcceleratorFamily2'}
+want={'com.apple.filesystems.lifs':'lifs','com.apple.iokit.CoreAnalyticsFamily':'CoreAnalyticsFamily','com.apple.iokit.IOHIDFamily':'IOHIDFamily','com.apple.iokit.IOGraphicsFamily':'IOGraphicsFamily','com.apple.AppleGPUWrangler':'AppleGPUWrangler','com.apple.AppleGraphicsDeviceControl':'AppleGraphicsDeviceControl','com.apple.iokit.IOAcceleratorFamily2':'IOAcceleratorFamily2','com.apple.iokit.IONetworkingFamily':'IONetworkingFamily'}
 # find bundles: first match in E3 then E2 (kcbuild order), print both
 for bid,name in want.items():
     hits=[]
