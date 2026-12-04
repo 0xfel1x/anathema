@@ -221,6 +221,82 @@ pub fn install(ld: Loader, main_exe: &str) {
     }
 }
 
+/// The app bundle a guest executable lives in (`X.app/Contents/MacOS/exe` -> `X.app`).
+fn app_root(exe: &str) -> Option<String> {
+    let root = bundle_root(exe);
+    let p = std::path::Path::new(&root);
+    if p.join("Contents/Info.plist").exists() && exe.starts_with(&format!("{}/Contents/MacOS/", root)) {
+        Some(root)
+    } else {
+        None
+    }
+}
+
+/// Make +[NSBundle mainBundle] the guest app. CoreFoundation honours CFProcessPath only
+/// when the process is not restricted and CF has not cached its process path yet; on the
+/// m27 VM (anxrun started by a root LaunchDaemon) it was ignored, the main bundle was
+/// anxrun's own directory, NSApplicationMain found no NSMainNibFile and idled in its event
+/// loop with no delegate. CF also derives the main bundle from the executable's own path,
+/// so when the guest is an app and CF picked something else, re-exec anxrun from a link
+/// (or copy) of itself inside the app's Contents/MacOS. ANX_NO_REEXEC=1 turns this off.
+pub fn ensure_main_bundle(exe: &str, args: &[String]) {
+    let root = match app_root(exe) {
+        Some(r) => r,
+        None => return,
+    };
+    let main = unsafe {
+        let cls = objc_getClass(b"NSBundle\0".as_ptr() as _);
+        if cls.is_null() {
+            return;
+        }
+        let b = msg0(cls, "mainBundle");
+        if b.is_null() { None } else { to_string(msg0(b, "bundlePath")) }
+    };
+    let main = main.unwrap_or_else(|| "(none)".into());
+    let canon = |s: &str| std::fs::canonicalize(s).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| s.to_string());
+    if canon(&main) == canon(&root) {
+        eprintln!("anxrun: main bundle {}", main);
+        return;
+    }
+    eprintln!("anxrun: main bundle is {} (CFProcessPath ignored), want {}", main, root);
+    if std::env::var_os("ANX_NO_REEXEC").is_some() {
+        return;
+    }
+    let me = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+    let host = std::path::Path::new(&root).join("Contents/MacOS/.anxrun");
+    let same = |a: &std::path::Path, b: &std::path::Path| match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(x), Ok(y)) => {
+            use std::os::unix::fs::MetadataExt;
+            (x.dev(), x.ino()) == (y.dev(), y.ino()) || (x.len() == y.len() && std::fs::read(a).ok() == std::fs::read(b).ok())
+        }
+        _ => false,
+    };
+    if !same(&me, &host) {
+        let _ = std::fs::remove_file(&host);
+        if std::fs::hard_link(&me, &host).is_err() && std::fs::copy(&me, &host).is_err() {
+            eprintln!("anxrun: cannot place a copy of anxrun in {}; carrying on", host.display());
+            return;
+        }
+    }
+    eprintln!("anxrun: re-exec from {}", host.display());
+    std::env::set_var("ANX_NO_REEXEC", "1");
+    std::env::remove_var("CFProcessPath");
+    let cargs: Vec<CString> = std::iter::once(host.to_string_lossy().into_owned())
+        .chain(args[1..].iter().cloned())
+        .map(|a| CString::new(a).unwrap())
+        .collect();
+    let mut argv: Vec<*const c_char> = cargs.iter().map(|c| c.as_ptr()).collect();
+    argv.push(std::ptr::null());
+    extern "C" {
+        fn execv(path: *const c_char, argv: *const *const c_char) -> i32;
+    }
+    unsafe { execv(cargs[0].as_ptr(), argv.as_ptr()) };
+    eprintln!("anxrun: re-exec failed: {}", std::io::Error::last_os_error());
+}
+
 /// SMJobSubmit job dictionary: when the job's program is arm64-only, return a copy that
 /// runs it under this anxrun (Program = anxrun, ProgramArguments = [anxrun, original...]),
 /// so launchd can start the installer's helper (osinstallersetupd) on x86.

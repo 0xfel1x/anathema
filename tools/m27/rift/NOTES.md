@@ -262,3 +262,16 @@ completions) and break down which VBL notifications reach userland.
   SMJobSubmit dictionary when the program is arm64-only: Program = anxrun, ProgramArguments = [anxrun, exe, ...].
 - Local end state: with SMJobSubmit denied it reaches its own alert ("Could not schedule setup agent") and
   terminates cleanly. VM run script: ~/anxrun-aiyan/ria1.sh on rift's WSL.
+
+### b96-b98 on rift's PC: InstallAssistant idles in NSApplicationMain
+
+- b97/b98 (stick_m27r, ria1.sh): the genuine InstallAssistant loads, runs its entry and calls NSApplicationMain, then
+  the trace stops (16 lines) and anxrun keeps running with no window. b98's `sample` shows the main thread idle in
+  `-[NSApplication run]` -> `__CFRunLoopServiceMachPort`: not blocked, just an app with no nib and no delegate.
+- Root cause: +[NSBundle mainBundle] was not the app. CoreFoundation ignored CFProcessPath there (anxrun started from a
+  root LaunchDaemon), so the main bundle came from anxrun's own path, NSApplicationMain found no NSMainNibFile and
+  never created IAAppController. Reproduced on the Mac with `CFProcessPath=/tmp ANX_NO_REEXEC=1`: the same 16 lines
+  and the same idle.
+- Fix: after the guest image is bound, anxrun checks the main bundle. If the guest is an app and CF picked something
+  else, anxrun re-execs from a hard link (or copy) of itself at `<app>/Contents/MacOS/.anxrun`, where CF finds the
+  bundle from the executable path. `ANX_NO_REEXEC=1` turns this off.

@@ -632,6 +632,8 @@ fn main() {
     }
     let mut ld = loader::Loader::new(&exe);
     let idx = ld.load(&exe, &mut g);
+    // Foundation is bound now; check the main bundle before any guest code runs.
+    bundle::ensure_main_bundle(&exe, &args);
     let entry = ld.images[idx].entry;
     let stack_len = 8usize << 20;
     let stack = unsafe { mmap(std::ptr::null_mut(), stack_len, PROT_RW, MAP_PRIVATE_ANON, -1, 0) } as u64;
