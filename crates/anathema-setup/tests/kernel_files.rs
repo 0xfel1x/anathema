@@ -252,3 +252,20 @@ mod review_fixes {
         }
     }
 }
+
+#[test]
+fn entitlement_shim_renames_the_import_in_place() {
+    let old: &[u8] = b"__ZN12IOUserClient21copyClientEntitlementEP4taskPKc\0";
+    let mut data = b"head".to_vec();
+    data.extend_from_slice(old);
+    data.extend_from_slice(b"mid");
+    data.extend_from_slice(old);
+    let (out, n) = kernel_files::shim_entitlement_import(&data).unwrap();
+    assert_eq!(n, 2);
+    assert_eq!(out.len(), data.len());
+    let mut want = b"__ZN9OSBoolean11withBooleanEb\0".to_vec();
+    want.resize(old.len(), 0);
+    assert_eq!(&out[4..4 + old.len()], &want[..]);
+    assert!(kernel_files::shim_entitlement_import(b"nothing here").is_none());
+    assert!(kernel_files::ENTITLEMENT_SHIM_KEXTS.contains(&"IOGraphicsFamily.kext"));
+}

@@ -208,6 +208,11 @@ pub fn prepare_with(
     }
     progress(0.85, "Linking the kext collection");
     let ext = |root: &Path| root.join("System").join("Library").join("Extensions");
+    for root in [ext(&tahoe), ext(&k27)] {
+        for line in entitlement_shim(&root)? {
+            log(line);
+        }
+    }
     let linked = link(&kc_config(&ext(&tahoe), &ext(&k27), &kernel_path)).map_err(|e| format!("linking the kexts: {e:#}"))?;
     for line in &linked.report.lines {
         log(line.clone());
@@ -223,6 +228,79 @@ pub fn prepare_with(
     log(format!("Kernel files ready: xkernel {} bytes, xkc.bin {} bytes", xkernel.len(), linked.xkc.len()));
     progress(1.0, "Kernel files ready");
     Ok(KernelFiles { xkernel, xkc: linked.xkc })
+}
+
+/// Kexts that refuse their user clients unless `IOUserClient::copyClientEntitlement` returns an
+/// object. With no AMFI here it returns NULL for everyone: WindowServer cannot open
+/// IOGraphicsFamily, fskitd cannot use lifs, analyticsd's CoreAnalyticsFamily client faults.
+pub const ENTITLEMENT_SHIM_KEXTS: &[&str] = &["lifs.kext", "CoreAnalyticsFamily.kext", "IOHIDFamily.kext", "IOGraphicsFamily.kext"];
+const COPY_CLIENT_ENTITLEMENT: &[u8] = b"__ZN12IOUserClient21copyClientEntitlementEP4taskPKc\0";
+const WITH_BOOLEAN: &[u8] = b"__ZN9OSBoolean11withBooleanEb\0";
+
+/// Renames the `copyClientEntitlement` import to `OSBoolean::withBoolean` (padded to the same
+/// length), so the linked call returns a non-null object. Returns the new bytes and how many
+/// names were renamed, or None if the name does not occur.
+pub fn shim_entitlement_import(data: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let old = COPY_CLIENT_ENTITLEMENT;
+    let mut new = WITH_BOOLEAN.to_vec();
+    new.resize(old.len(), 0);
+    let (mut out, mut n, mut i) = (Vec::with_capacity(data.len()), 0, 0);
+    while i < data.len() {
+        if data[i..].starts_with(old) {
+            out.extend_from_slice(&new);
+            i += old.len();
+            n += 1;
+        } else {
+            out.push(data[i]);
+            i += 1;
+        }
+    }
+    (n > 0).then_some((out, n))
+}
+
+/// Applies `shim_entitlement_import` to the executables of the `ENTITLEMENT_SHIM_KEXTS` under
+/// an unpacked KDK's Extensions folder (their PlugIns are left alone). Returns log lines.
+fn entitlement_shim(extensions: &Path) -> Result<Vec<String>, String> {
+    fn kexts(d: &Path, hits: &mut Vec<PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        for e in rd.flatten() {
+            let (p, name) = (e.path(), e.file_name().to_string_lossy().into_owned());
+            if !p.is_dir() || name == "PlugIns" {
+                continue;
+            }
+            if ENTITLEMENT_SHIM_KEXTS.contains(&name.as_str()) {
+                hits.push(p.clone());
+            }
+            kexts(&p, hits);
+        }
+    }
+    fn files(d: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if e.file_name() != "PlugIns" {
+                    files(&p, out);
+                }
+            } else {
+                out.push(p);
+            }
+        }
+    }
+    let (mut hits, mut lines) = (Vec::new(), Vec::new());
+    kexts(extensions, &mut hits);
+    for k in hits {
+        let mut fs = Vec::new();
+        files(&k, &mut fs);
+        for f in fs {
+            let Ok(d) = std::fs::read(&f) else { continue };
+            if let Some((out, n)) = shim_entitlement_import(&d) {
+                std::fs::write(&f, out).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
+                lines.push(format!("entitlement shim: {} ({n} renamed)", f.display()));
+            }
+        }
+    }
+    Ok(lines)
 }
 
 /// `prepare_with` downloading from the pinned dortania releases.
