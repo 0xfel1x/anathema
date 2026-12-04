@@ -287,3 +287,11 @@ completions) and break down which VBL notifications reach userland.
 - On the Mac with SMJobSubmit faked, the app now builds both XPC interfaces, connects to the (absent) helper, gets
   helperToolDied and shows its error alert, as expected. Also seen: `objc: Attempted to unregister unknown __weak
   variable` warnings around block copies (not fatal; unexplained).
+- b100 (886cf2f, ria1.sh): first window of the genuine arm64 InstallAssistant drawn on the x86 27 VM: its NSAlert,
+  under ff21's red JXA window. SMJobSubmit went through with the rewrite (osinstallersetupd under
+  `<app>/Contents/MacOS/.anxrun`), then the app called alertWithError: + runModal. On the Mac with SMJobSubmit faked,
+  the alert is IAErrorDomain 102 "This copy of the Install macOS 27 Golden Gate.app application is damaged", reached
+  from helperToolDied (no helper behind the XPC connection).
+- ANX_TRACE now prints `anxrun: note <sel> <description>` for alert/error setters, and a rewritten launchd job gets
+  ANX_TRACE=1 plus StandardErrorPath /tmp/anxrun-<label>.log. aiyan/ria4.sh collects those, the job's launchctl
+  state and the anxrun/osinstallersetupd processes.

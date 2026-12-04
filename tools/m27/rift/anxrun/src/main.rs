@@ -611,6 +611,15 @@ pub fn native_call(f: u64, ctx: &mut Ctx) {
         eprintln!("anxrun: call {}{} {:x}({:x}, {:x}, {:x})", name, sel, f, ia[0], ia[1], ia[2]);
     }
     rt::unlock();
+    // ANX_TRACE: show the errors and alert texts the app reports (the screen may be hard to
+    // read in the VM). Done unlocked: -description may call back into guest code.
+    if std::env::var_os("ANX_TRACE").is_some() && name.starts_with("objc_msgSend") && ia[1] > 0x1000 && ia[2] > 0x1000 {
+        let s = unsafe { CStr::from_ptr(sel_getName(ia[1] as *mut c_void)) }.to_string_lossy().into_owned();
+        const NOTE: &[&str] = &["alertWithError:", "presentError:", "handleError:", "setLastError:", "setMessageText:", "setInformativeText:"];
+        if NOTE.contains(&s.as_str()) {
+            eprintln!("anxrun: note {} {}", s, unsafe { objc::describe(ia[2]) });
+        }
+    }
     unsafe { anx_call(f, ia.as_ptr(), fa.as_ptr(), stk.as_ptr(), stk.len() as u64, out.as_mut_ptr()) };
     rt::lock();
     ctx.x[0] = out[0];

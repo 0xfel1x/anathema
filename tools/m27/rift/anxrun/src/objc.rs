@@ -310,3 +310,18 @@ pub unsafe fn register(sects: &[Sect], lo: u64, hi: u64, path: &str) -> usize {
     let _ = sel_getName;
     (r.map.len() - before) / 2
 }
+
+/// `[o description]` as a Rust string, for trace output. `o` must be an object.
+pub unsafe fn describe(o: u64) -> String {
+    extern "C" {
+        fn objc_msgSend();
+        fn sel_registerName(s: *const c_char) -> *mut c_void;
+    }
+    let f: extern "C" fn(u64, *mut c_void) -> u64 = std::mem::transmute(objc_msgSend as *const c_void);
+    let d = f(o, sel_registerName(b"description\0".as_ptr() as _));
+    if d == 0 {
+        return "(nil)".into();
+    }
+    let p = f(d, sel_registerName(b"UTF8String\0".as_ptr() as _)) as *const c_char;
+    if p.is_null() { "(?)".into() } else { CStr::from_ptr(p).to_string_lossy().replace('\n', " ") }
+}
