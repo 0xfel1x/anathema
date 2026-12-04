@@ -156,18 +156,43 @@ unsafe fn register_protocol(r: &mut Reg, p: u64) -> u64 {
         }
     }
     // Extended method types (with class names and block signatures, which NSXPCInterface
-    // requires) run parallel to the four method lists. A runtime-allocated protocol has
-    // no slot for them, so hand them over as the method types themselves.
+    // requires via _protocol_getMethodTypeEncoding) run parallel to the four method lists.
+    // libobjc reads them only from the protocol's extendedMethodTypes slot, so add the
+    // methods with their plain types in the guest's order and point the runtime protocol's
+    // slot (offset 72; objc_allocateProtocol sizes the struct to include it) at a copy of
+    // the guest's array.
     let ext = if rd32(p + 64) >= 80 { rd(p + 72) } else { 0 };
-    let mut idx = 0u64;
+    let mut ext_types: Vec<*const c_char> = vec![];
     for (off, req, inst) in [(24u64, true, true), (32, true, false), (40, false, true), (48, false, false)] {
         for (sel, ty) in method_entries(rd(p + off)) {
-            let et = if ext != 0 { rd(ext + idx * 8) as *const c_char } else { std::ptr::null() };
-            protocol_addMethodDescription(np, sel, if et.is_null() { ty } else { et }, req, inst);
-            idx += 1;
+            let et = if ext != 0 { rd(ext + ext_types.len() as u64 * 8) as *const c_char } else { std::ptr::null() };
+            protocol_addMethodDescription(np, sel, ty, req, inst);
+            ext_types.push(if et.is_null() { ty } else { et });
         }
     }
+    let npu = np as u64;
+    if ext != 0 && rd32(npu + 64) >= 80 && rd(npu + 72) == 0 {
+        *(npu as *mut u64).add(9) = Box::leak(ext_types.into_boxed_slice()).as_ptr() as u64;
+    }
     objc_registerProtocol(np);
+    if std::env::var_os("ANX_TRACE").is_some() {
+        extern "C" {
+            fn _protocol_getMethodTypeEncoding(p: *mut c_void, s: *mut c_void, req: i8, inst: i8) -> *const c_char;
+            fn sel_getName(s: *mut c_void) -> *const c_char;
+        }
+        for (off, req, inst) in [(24u64, true, true), (32, true, false), (40, false, true), (48, false, false)] {
+            for (sel, _) in method_entries(rd(p + off)) {
+                // NSXPCInterface throws for a protocol method without an encoding here.
+                if _protocol_getMethodTypeEncoding(np, sel, req as i8, inst as i8).is_null() {
+                    eprintln!(
+                        "anxrun: protocol {} {}: no extended type encoding",
+                        CStr::from_ptr(name).to_string_lossy(),
+                        CStr::from_ptr(sel_getName(sel)).to_string_lossy()
+                    );
+                }
+            }
+        }
+    }
     np as u64
 }
 

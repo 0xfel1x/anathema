@@ -506,6 +506,16 @@ pub fn native_call(f: u64, ctx: &mut Ctx) {
             return;
         }
     }
+    // ANX_FAKE=f1,f2: skip these native calls but report success (return 1), so a test run
+    // can follow the path after e.g. SMJobSubmit without touching launchd.
+    if let Ok(fake) = std::env::var("ANX_FAKE") {
+        let bn = name.split('$').next().unwrap_or("");
+        if !bn.is_empty() && fake.split(',').any(|d| d == bn) {
+            eprintln!("anxrun: faked {}", bn);
+            ctx.x[0] = 1;
+            return;
+        }
+    }
     if (name == "__stack_chk_fail" || name == "abort") && std::env::var_os("ANX_RING").is_some() {
         rt::dump_ring();
     }

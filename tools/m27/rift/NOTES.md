@@ -275,3 +275,15 @@ completions) and break down which VBL notifications reach userland.
 - Fix: after the guest image is bound, anxrun checks the main bundle. If the guest is an app and CF picked something
   else, anxrun re-execs from a hard link (or copy) of itself at `<app>/Contents/MacOS/.anxrun`, where CF finds the
   bundle from the executable path. `ANX_NO_REEXEC=1` turns this off.
+- b99 (rift: anxrun copied into Contents/MacOS by hand): the nib loads and InstallAssistant runs 721 trace lines in the
+  VM, then dies: `NSXPCInterface: Unable to get extended method signature from Protocol data (OSISServerProxyProtocol /
+  evaluateTarget:withReply:)`. The VM gets there because SMJobSubmit really runs (the Mac test runs denied it).
+  Reproduced on the Mac with `ANX_FAKE=SMJobSubmit` (skips the call, returns success; nothing reaches launchd).
+- Root cause: `_protocol_getMethodTypeEncoding` answers only from a protocol's extendedMethodTypes slot, and a protocol
+  made with objc_allocateProtocol has it empty, so every guest protocol answered NULL (passing the extended strings as
+  the plain method types did not help). Fix: add the methods with their plain types in guest order and set the runtime
+  protocol_t's extendedMethodTypes (offset 72, which objc_allocateProtocol allocates) to a copy of the guest's array.
+  With ANX_TRACE anxrun reports any protocol method still without an encoding.
+- On the Mac with SMJobSubmit faked, the app now builds both XPC interfaces, connects to the (absent) helper, gets
+  helperToolDied and shows its error alert, as expected. Also seen: `objc: Attempted to unregister unknown __weak
+  variable` warnings around block copies (not fatal; unexplained).
