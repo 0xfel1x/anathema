@@ -288,6 +288,16 @@ pub fn simd(w: u32) -> Insn {
         return Insn::Unsup("scalar-3same");
     }
     if w & 0xdf3e0c00 == 0x5e200800 {
+        let u = bits(w, 29, 29);
+        let size = bits(w, 23, 22);
+        let opcode = bits(w, 16, 12);
+        let ftype = (size & 1) as u8;
+        if opcode == 0x1b && size >> 1 == 1 {
+            return Insn::CvtFIV { ftype, rd, rn, signed: u == 0 };
+        }
+        if opcode == 0x1d && size >> 1 == 0 {
+            return Insn::CvtIFV { ftype, rd, rn, signed: u == 0 };
+        }
         return Insn::Unsup("scalar-2reg");
     }
     if w & 0x9f000400 == 0x0f000400 {

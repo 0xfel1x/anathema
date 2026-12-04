@@ -1,3 +1,4 @@
+mod spoof;
 mod autoclick;
 mod abi;
 mod bundle;
@@ -644,6 +645,7 @@ fn main() {
         eprintln!("usage: anxrun <arm64 mach-o> [args...]");
         unsafe { exit(2) };
     }
+    spoof::install();
     autoclick::arm();
     let mut g = Guest { images: vec![] };
     let exe = std::fs::canonicalize(&args[1]).unwrap().to_string_lossy().into_owned();

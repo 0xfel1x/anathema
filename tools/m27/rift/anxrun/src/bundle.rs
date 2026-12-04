@@ -342,8 +342,9 @@ pub fn rewrite_job(dict: Id) -> Id {
         let f: extern "C" fn(Id, Id, Id, Id) = std::mem::transmute(objc_msgSend as *const c_void);
         f(m, sel("setObject:forKey:"), na, nsstring("ProgramArguments"));
         f(m, sel("setObject:forKey:"), nsstring(&me), nsstring("Program"));
-        // Tracing the app: trace the helper too, into /tmp/anxrun-<label>.log.
-        if std::env::var_os("ANX_TRACE").is_some() {
+        let trace = std::env::var_os("ANX_TRACE").is_some();
+        let ins = std::env::var("DYLD_INSERT_LIBRARIES").ok();
+        {
             let label = to_string(msg1(dict, "objectForKey:", nsstring("Label"))).unwrap_or_else(|| "job".into());
             let old = msg1(dict, "objectForKey:", nsstring("EnvironmentVariables"));
             let env = if old.is_null() {
@@ -351,9 +352,14 @@ pub fn rewrite_job(dict: Id) -> Id {
             } else {
                 msg0(old, "mutableCopy")
             };
-            f(env, sel("setObject:forKey:"), nsstring("1"), nsstring("ANX_TRACE"));
-            f(m, sel("setObject:forKey:"), env, nsstring("EnvironmentVariables"));
+            if let Some(i) = ins {
+                f(env, sel("setObject:forKey:"), nsstring(&i), nsstring("DYLD_INSERT_LIBRARIES"));
+            }
+            if trace {
+                f(env, sel("setObject:forKey:"), nsstring("1"), nsstring("ANX_TRACE"));
+            }
             f(m, sel("setObject:forKey:"), nsstring(&format!("/tmp/anxrun-{}.log", label)), nsstring("StandardErrorPath"));
+            f(m, sel("setObject:forKey:"), env, nsstring("EnvironmentVariables"));
         }
         eprintln!("anxrun: SMJobSubmit {} -> under {}", exe, me);
         m

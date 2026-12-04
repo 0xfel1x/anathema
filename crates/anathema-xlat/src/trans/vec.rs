@@ -298,6 +298,44 @@ impl<'a> Tx<'a> {
                 self.zmark(rd, if ftype == 0 { 2 } else { 1 });
             }
             Insn::CvtFI { sf, ftype, rd, rn, signed } => self.cvtfi(sf, ftype, rd, rn, signed),
+            Insn::CvtFIV { ftype, rd, rn, signed } => {
+                self.cvtfi_to(ftype == 1, ftype, T0, rn, signed);
+                let x = self.vdst(rd, X15);
+                self.a.vex(1, 1, ftype == 1, 0, x, Rm::R(T0), 0x6e);
+                self.vcommit(rd, x);
+                self.zmark(rd, if ftype == 0 { 2 } else { 1 });
+            }
+            Insn::CvtIFV { ftype, rd, rn, signed } => {
+                let sf = ftype == 1;
+                if !signed && sf {
+                    self.clobber();
+                }
+                let xn = self.vsrc(rn, X13);
+                self.a.vex(1, 1, sf, 0, xn, Rm::R(RAX), 0x7e);
+                let acc = if self.vpin(rd).is_some() { self.vdst(rd, X15) } else { X15 };
+                self.vzero(X13);
+                let pp = pp_of(ftype);
+                if signed {
+                    self.a.vex(pp, 1, sf, X13, acc, Rm::R(RAX), 0x2a);
+                } else if !sf {
+                    self.a.vex(pp, 1, true, X13, acc, Rm::R(RAX), 0x2a);
+                } else {
+                    self.a.test_rr(true, RAX, RAX);
+                    let j1 = self.a.jcc8(CC_S);
+                    self.a.vex(pp, 1, true, X13, acc, Rm::R(RAX), 0x2a);
+                    let j2 = self.a.jmp8();
+                    self.a.patch8(j1);
+                    self.a.mov_rr(true, RDX, RAX);
+                    self.a.shift_i(Shf::Shr, true, RDX, 1);
+                    self.a.alu_ri(Alu::And, false, RAX, 1);
+                    self.a.alu_rr(Alu::Or, true, RDX, RAX);
+                    self.a.vex(pp, 1, true, X13, acc, Rm::R(RDX), 0x2a);
+                    self.a.vex(pp, 1, false, acc, acc, Rm::R(acc), 0x58);
+                    self.a.patch8(j2);
+                }
+                self.vcommit(rd, acc);
+                self.zmark(rd, if ftype == 0 { 2 } else { 1 });
+            }
             Insn::VLog { op, q, rd, rn, rm } => self.vlog(op, q, rd, rn, rm),
             Insn::VArith { sub, size, q, rd, rn, rm } => {
                 let xn = self.vsrc(rn, X13);
@@ -754,9 +792,14 @@ impl<'a> Tx<'a> {
         if rd == ZR {
             return;
         }
+        let d = self.dst(rd, T0);
+        self.cvtfi_to(sf, ft, d, rn, signed);
+        self.commit(rd, d);
+    }
+
+    fn cvtfi_to(&mut self, sf: bool, ft: u8, d: u8, rn: u8, signed: bool) {
         self.clobber();
         let xm = self.vrm(rn);
-        let d = self.dst(rd, T0);
         let pp = pp_of(ft);
         let w64 = sf || !signed;
         self.a.vex(pp, 1, w64, 0, d, xm, 0x2c);
@@ -822,6 +865,5 @@ impl<'a> Tx<'a> {
         let bat = self.a.jmp32() as u32;
         self.fixes.push(Fix::Hot { at: bat, to: back });
         self.a.in_cold = false;
-        self.commit(rd, d);
     }
 }

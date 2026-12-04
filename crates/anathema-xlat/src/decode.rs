@@ -146,6 +146,8 @@ pub enum Insn {
     Fcvt { from: u8, to: u8, rd: u8, rn: u8 },
     CvtFI { sf: bool, ftype: u8, rd: u8, rn: u8, signed: bool },
     CvtIF { sf: bool, ftype: u8, rd: u8, rn: u8, signed: bool },
+    CvtFIV { ftype: u8, rd: u8, rn: u8, signed: bool },
+    CvtIFV { ftype: u8, rd: u8, rn: u8, signed: bool },
     VLog { op: u8, q: bool, rd: u8, rn: u8, rm: u8 },
     VArith { sub: bool, size: u8, q: bool, rd: u8, rn: u8, rm: u8 },
     VDupG { q: bool, size: u8, rd: u8, rn: u8 },
@@ -921,7 +923,7 @@ impl Insn {
             }
             Insn::Movi { rd, .. } | Insn::FmovI { rd, .. } | Insn::FmovFromG { rd, .. } | Insn::VDupG { rd, .. } | Insn::InsG { rd, .. } | Insn::CvtIF { rd, .. } => f(rd),
             Insn::FmovToG { rn, .. } | Insn::Umov { rn, .. } | Insn::CvtFI { rn, .. } => f(rn),
-            Insn::FmovR { rd, rn, .. } | Insn::Fp1 { rd, rn, .. } | Insn::Fcvt { rd, rn, .. } | Insn::VDupE { rd, rn, .. } => {
+            Insn::FmovR { rd, rn, .. } | Insn::Fp1 { rd, rn, .. } | Insn::Fcvt { rd, rn, .. } | Insn::VDupE { rd, rn, .. } | Insn::CvtFIV { rd, rn, .. } | Insn::CvtIFV { rd, rn, .. } => {
                 f(rd);
                 f(rn)
             }
