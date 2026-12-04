@@ -305,3 +305,8 @@ completions) and break down which VBL notifications reach userland.
   token), so typed_call marshals them. `tests/audit_token.c` (build with `clang -arch arm64 ... -lbsm`) prints the
   same values under anxrun as natively.
 - A plain C guest (no Foundation) made bundle::install assert; it now dlopens Foundation first.
+- **b103 (d475055, ria4r.sh): the genuine arm64 InstallAssistant shows its real first page on the x86 27 VM**
+  ("macOS 27 Golden Gate — To set up the installation of macOS 27 Golden Gate, click Continue."). launchd keeps
+  osinstallersetupd running under anxrun (job state running, never exited). The helper checks the installer's
+  integrity and times out loading the software update catalog (no network in the VM), which does not stop the UI.
+  Next: input (no USB HID on this target, see above) to press Continue; then the target-disk and install steps.
