@@ -501,6 +501,10 @@ pub fn native_call(f: u64, ctx: &mut Ctx) {
     } else {
         String::new()
     };
+    rt::note_call(&name, ctx);
+    if name.trim_start_matches('_') == "chkstk_darwin" {
+        return;
+    }
     for k in 0..8 {
         fa[k] = u64::from_le_bytes(ctx.q[k][..8].try_into().unwrap());
     }

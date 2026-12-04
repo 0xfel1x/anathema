@@ -142,11 +142,14 @@ pub enum Insn {
     Fp2 { ftype: u8, op: u8, rd: u8, rn: u8, rm: u8 },
     Fp3 { ftype: u8, op: u8, rd: u8, rn: u8, rm: u8, ra: u8 },
     Fcmp { ftype: u8, rn: u8, rm: u8, zero: bool, e: bool },
+    Fccmp { ftype: u8, rn: u8, rm: u8, nzcv: u8, cond: u8 },
+    CvtIFx { sf: bool, ftype: u8, rd: u8, rn: u8, signed: bool, fbits: u8 },
     Fcsel { ftype: u8, rd: u8, rn: u8, rm: u8, cond: u8 },
     Fcvt { from: u8, to: u8, rd: u8, rn: u8 },
     CvtFI { sf: bool, ftype: u8, rd: u8, rn: u8, signed: bool },
     CvtIF { sf: bool, ftype: u8, rd: u8, rn: u8, signed: bool },
     CvtFIV { ftype: u8, rd: u8, rn: u8, signed: bool },
+    VExt { q: bool, rd: u8, rn: u8, rm: u8, imm: u8 },
     CvtIFV { ftype: u8, rd: u8, rn: u8, signed: bool },
     VLog { op: u8, q: bool, rd: u8, rn: u8, rm: u8 },
     VArith { sub: bool, size: u8, q: bool, rd: u8, rn: u8, rm: u8 },
@@ -927,7 +930,7 @@ impl Insn {
                 f(rd);
                 f(rn)
             }
-            Insn::Fp2 { rd, rn, rm, .. } | Insn::Fcsel { rd, rn, rm, .. } | Insn::VLog { rd, rn, rm, .. } | Insn::VArith { rd, rn, rm, .. } => {
+            Insn::Fp2 { rd, rn, rm, .. } | Insn::VExt { rd, rn, rm, .. } | Insn::Fcsel { rd, rn, rm, .. } | Insn::VLog { rd, rn, rm, .. } | Insn::VArith { rd, rn, rm, .. } => {
                 f(rd);
                 f(rn);
                 f(rm)
@@ -938,6 +941,11 @@ impl Insn {
                 f(rm);
                 f(ra)
             }
+            Insn::Fccmp { rn, rm, .. } => {
+                f(rn);
+                f(rm)
+            }
+            Insn::CvtIFx { rd, .. } => f(rd),
             Insn::Fcmp { rn, rm, zero, .. } => {
                 f(rn);
                 if !zero {

@@ -112,11 +112,31 @@ extern "C" fn fire(ctx: *mut c_void) {
     }
 }
 
+extern "C" fn poll(_ctx: *mut c_void) {
+    if let Ok(t) = std::fs::read_to_string("/tmp/anx_click") {
+        let _ = std::fs::remove_file("/tmp/anx_click");
+        for line in t.lines() {
+            let line = line.trim();
+            if !line.is_empty() {
+                fire(Box::into_raw(Box::new(Job { title: line.to_string() })) as *mut c_void);
+            }
+        }
+    }
+    unsafe {
+        let when = dispatch_time(0, 1_000_000_000);
+        dispatch_after_f(when, &_dispatch_main_q as *const c_void as Id, std::ptr::null_mut(), poll);
+    }
+}
+
 pub fn arm() {
     let spec = match std::env::var("ANX_AUTOCLICK") {
         Ok(s) => s,
         Err(_) => return,
     };
+    unsafe {
+        let when = dispatch_time(0, 5_000_000_000);
+        dispatch_after_f(when, &_dispatch_main_q as *const c_void as Id, std::ptr::null_mut(), poll);
+    }
     for part in spec.split(',') {
         let (t, secs) = match part.rsplit_once('@') {
             Some((t, s)) => (t.to_string(), s.parse::<i64>().unwrap_or(60)),

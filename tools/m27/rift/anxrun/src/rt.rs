@@ -329,6 +329,45 @@ fn typed_reverse(frame: *mut u64, stk: *const u64, ctx: &mut Ctx, ret: &crate::a
     }
 }
 
+thread_local! {
+    static LASTC: std::cell::RefCell<std::collections::VecDeque<(String, [u64; 4])>> = std::cell::RefCell::new(std::collections::VecDeque::new());
+}
+
+pub fn note_call(name: &str, ctx: &Ctx) {
+    if name.starts_with("objc_re") || name.starts_with("objc_autorelease") {
+        return;
+    }
+    LASTC.with(|l| {
+        let mut l = l.borrow_mut();
+        if l.len() >= 8 {
+            l.pop_front();
+        }
+        l.push_back((name.to_string(), [ctx.x[0], ctx.x[1], ctx.x[2], ctx.x[3]]));
+    });
+}
+
+fn sym_of(a: u64) -> String {
+    #[repr(C)]
+    struct Dl {
+        fname: *const std::os::raw::c_char,
+        fbase: *mut c_void,
+        sname: *const std::os::raw::c_char,
+        saddr: *mut c_void,
+    }
+    extern "C" {
+        fn dladdr(a: *const c_void, i: *mut Dl) -> c_int;
+    }
+    unsafe {
+        let mut i = Dl { fname: std::ptr::null(), fbase: std::ptr::null_mut(), sname: std::ptr::null(), saddr: std::ptr::null_mut() };
+        if dladdr(a as *const c_void, &mut i) == 0 {
+            return String::from("?");
+        }
+        let f = if i.fname.is_null() { String::new() } else { std::ffi::CStr::from_ptr(i.fname).to_string_lossy().rsplit('/').next().unwrap_or("").to_string() };
+        let s = if i.sname.is_null() { String::from("?") } else { std::ffi::CStr::from_ptr(i.sname).to_string_lossy().into_owned() };
+        format!("{}`{}+{:#x}", f, s, a.wrapping_sub(i.saddr as u64))
+    }
+}
+
 extern "C" fn on_fault(_sig: c_int, _info: *mut c_void, uc: *mut c_void) {
     unsafe {
         let mc = *((uc as *mut u8).add(48) as *const *mut u64);
@@ -340,6 +379,21 @@ extern "C" fn on_fault(_sig: c_int, _info: *mut c_void, uc: *mut c_void) {
             return;
         }
         eprintln!("anxrun: fatal fault rip {:x} addr {:x}", rip, *(mc as *const u64).add(1));
+        eprintln!("anxrun: fault at {}", sym_of(rip));
+        let mut bp = *ss.add(6);
+        for _ in 0..14 {
+            if bp < 0x1000 || bp & 7 != 0 {
+                break;
+            }
+            let ret = *((bp + 8) as *const u64);
+            eprintln!("anxrun:   from {:x} {}", ret, sym_of(ret));
+            bp = *(bp as *const u64);
+        }
+        LASTC.with(|l| {
+            for (n, a) in l.borrow().iter() {
+                eprintln!("anxrun: recent call {} x0 {:x} x1 {:x} x2 {:x} x3 {:x}", n, a[0], a[1], a[2], a[3]);
+            }
+        });
         dump_ring();
         exit(139);
     }

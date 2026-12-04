@@ -252,6 +252,22 @@ impl<'a> Tx<'a> {
             Insn::Fp2 { ftype, op, rd, rn, rm } => self.fp2(ftype, op, rd, rn, rm),
             Insn::Fp3 { ftype, op, rd, rn, rm, ra } => self.fp3(ftype, op, rd, rn, rm, ra),
             Insn::Fcmp { ftype, rn, rm, zero, .. } => self.fcmp(ftype, rn, rm, zero),
+            Insn::Fccmp { ftype, rn, rm, nzcv, cond } => self.fccmp(ftype, rn, rm, nzcv, cond),
+            Insn::CvtIFx { sf, ftype, rd, rn, signed, fbits } => {
+                self.vinsn(&Insn::CvtIF { sf, ftype, rd, rn, signed });
+                let x = self.vsrc(rd, X15);
+                let scale: u64 = if ftype == 1 {
+                    ((1023 - fbits as u64) << 52) as u64
+                } else {
+                    ((127 - fbits as u64) << 23) as u64
+                };
+                self.clobber();
+                self.a.mov_ri(RAX, scale);
+                self.a.vex(1, 1, ftype == 1, 0, X14, Rm::R(RAX), 0x6e);
+                self.vx(pp_of(ftype), 0x59, x, x, Rm::R(X14));
+                self.vcommit(rd, x);
+                self.zmark(rd, if ftype == 0 { 2 } else { 1 });
+            }
             Insn::Fcsel { ftype, rd, rn, rm, cond } => self.fcsel(ftype, rd, rn, rm, cond),
             Insn::Fcvt { from, to, rd, rn } => {
                 let xm = self.vrm(rn);
@@ -298,6 +314,26 @@ impl<'a> Tx<'a> {
                 self.zmark(rd, if ftype == 0 { 2 } else { 1 });
             }
             Insn::CvtFI { sf, ftype, rd, rn, signed } => self.cvtfi(sf, ftype, rd, rn, signed),
+            Insn::VExt { q, rd, rn, rm, imm } => {
+                let x = self.vdst(rd, X15);
+                if q {
+                    let xm = self.vsrc(rm, X13);
+                    let n = self.vrm(rn);
+                    self.a.vex(1, 3, false, xm, x, n, 0x0f);
+                    self.a.b(imm);
+                } else {
+                    let xn = self.vsrc(rn, X13);
+                    let m = self.vrm(rm);
+                    self.a.vex(1, 1, false, xn, x, m, 0x6c);
+                    if imm != 0 {
+                        self.a.vex(1, 1, false, x, 3, Rm::R(x), 0x73);
+                        self.a.b(imm);
+                    }
+                    self.clean_upper(x, false);
+                }
+                self.vcommit(rd, x);
+                self.zmark(rd, if q { 0 } else { 1 });
+            }
             Insn::CvtFIV { ftype, rd, rn, signed } => {
                 self.cvtfi_to(ftype == 1, ftype, T0, rn, signed);
                 let x = self.vdst(rd, X15);
@@ -545,6 +581,20 @@ impl<'a> Tx<'a> {
                 self.vx(pp_of(ft), 0x51, acc, X13, xm);
                 self.nan_fix(acc, ft);
             }
+            8 | 9 | 10 | 11 | 14 | 15 => {
+                let xm = self.vrm(rn);
+                self.vzero(X13);
+                let mode: u8 = match op {
+                    8 => 0x8,
+                    9 => 0xa,
+                    10 => 0x9,
+                    11 => 0xb,
+                    14 => 0x4,
+                    _ => 0xc,
+                };
+                self.a.vex(1, 3, false, X13, acc, xm, if ft == 1 { 0x0b } else { 0x0a });
+                self.a.b(mode);
+            }
             _ => {
                 self.clobber();
                 let xn = self.vsrc(rn, X13);
@@ -575,9 +625,11 @@ impl<'a> Tx<'a> {
 
     fn fp2(&mut self, ft: u8, op: u8, rd: u8, rn: u8, rm: u8) {
         let opc = match op {
-            0 => 0x59,
+            0 | 8 => 0x59,
             1 => 0x5e,
             2 => 0x58,
+            4 | 6 => 0x5f,
+            5 | 7 => 0x5d,
             _ => 0x5c,
         };
         let xm = self.vrm(rm);
@@ -593,6 +645,14 @@ impl<'a> Tx<'a> {
         self.vclean(xa, xn, ft);
         self.vx(pp_of(ft), opc, xa, xa, xm);
         self.arm_nan(xa, ft, &[(Rm::R(xn), false), (xm, false)], false);
+        if op == 8 {
+            self.clobber();
+            let d = ft == 1;
+            self.a.vex(1, 1, d, 0, xa, Rm::R(RAX), 0x7e);
+            self.a.op(0, d, &[0x0f, 0xba], 7, Rm::R(RAX), false);
+            self.a.b(if d { 63 } else { 31 });
+            self.a.vex(1, 1, d, 0, xa, Rm::R(RAX), 0x6e);
+        }
         self.vcommit(rd, xa);
         self.zmark(rd, if ft == 0 { 2 } else { 1 });
     }
@@ -742,8 +802,53 @@ impl<'a> Tx<'a> {
         self.a.in_cold = false;
     }
 
+    fn fccmp(&mut self, ft: u8, rn: u8, rm: u8, nzcv: u8, cond: u8) {
+        if !self.la {
+            return;
+        }
+        self.clobber();
+        if cond < 14 {
+            self.need_flags();
+        }
+        let jelse = if cond < 14 {
+            let cc = self.cc_for(cond);
+            Some(self.a.jcc32(cc ^ 1))
+        } else {
+            None
+        };
+        self.fcmp_core(ft, rn, rm, false);
+        if let Some(j) = jelse {
+            let jend = self.a.jmp32();
+            let here = self.a.buf().len();
+            self.patch32_to(j, here);
+            let mut img = self.cfg.eflags_base as i32 & !0x8c1;
+            if nzcv & 8 != 0 {
+                img |= 0x80;
+            }
+            if nzcv & 4 != 0 {
+                img |= 0x40;
+            }
+            if nzcv & 2 == 0 {
+                img |= 0x1;
+            }
+            if nzcv & 1 != 0 {
+                img |= 0x800;
+            }
+            self.a.push_i32(img);
+            self.a.popfq();
+            let here = self.a.buf().len();
+            self.patch32_to(jend, here);
+        }
+        self.set_flags(Fl::Sub);
+    }
+
     fn fcmp(&mut self, ft: u8, rn: u8, rm: u8, zero: bool) {
         self.clobber();
+        self.fcmp_core(ft, rn, rm, zero);
+        self.set_flags(Fl::Sub);
+    }
+
+    fn fcmp_core(&mut self, ft: u8, rn: u8, rm: u8, zero: bool) {
         let xn = self.vsrc(rn, X13);
         let xm = if zero {
             self.vzero(X14);
@@ -764,7 +869,6 @@ impl<'a> Tx<'a> {
         self.a.popfq();
         self.a.patch8(jae);
         self.a.patch8(jend);
-        self.set_flags(Fl::Sub);
     }
 
     fn fcsel(&mut self, ft: u8, rd: u8, rn: u8, rm: u8, cond: u8) {

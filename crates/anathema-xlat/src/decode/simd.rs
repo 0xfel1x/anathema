@@ -149,6 +149,16 @@ pub fn simd(w: u32) -> Insn {
     let rd = bits(w, 4, 0) as u8;
     let rn = bits(w, 9, 5) as u8;
     let rm = bits(w, 20, 16) as u8;
+    if w & 0x7f3e0000 == 0x1e020000 {
+        let ftype = bits(w, 23, 22);
+        let sf = w >> 31 != 0;
+        let scale = bits(w, 15, 10);
+        if ftype < 2 && (sf || scale >= 32) {
+            let fbits = (64 - scale) as u8;
+            return Insn::CvtIFx { sf, ftype: ftype as u8, rd, rn, signed: bits(w, 16, 16) == 0, fbits };
+        }
+        return Insn::Unsup("fp-fixed");
+    }
     if w & 0x7f200000 == 0x1e200000 {
         let ftype = bits(w, 23, 22);
         let sf = w >> 31 != 0;
@@ -184,6 +194,7 @@ pub fn simd(w: u32) -> Insn {
             return match opcode {
                 0 => Insn::FmovR { ftype: ft, rd, rn },
                 1 => Insn::Fp1 { ftype: ft, op: 1, rd, rn },
+                8 | 9 | 10 | 11 | 14 | 15 => Insn::Fp1 { ftype: ft, op: opcode as u8, rd, rn },
                 2 => Insn::Fp1 { ftype: ft, op: 2, rd, rn },
                 3 => Insn::Fp1 { ftype: ft, op: 3, rd, rn },
                 // Opcode names the destination: 4 = to single, 5 = to double.
@@ -206,11 +217,11 @@ pub fn simd(w: u32) -> Insn {
             return Insn::FmovI { ftype: ft, rd, imm: vfp_expand(bits(w, 20, 13), ftype) };
         }
         return match bits(w, 11, 10) {
-            1 => Insn::Unsup("fp-ccmp"),
+            1 => Insn::Fccmp { ftype: ft, rn, rm, nzcv: bits(w, 3, 0) as u8, cond: bits(w, 15, 12) as u8 },
             2 => {
                 let op = bits(w, 15, 12);
                 match op {
-                    0 | 1 | 2 | 3 => Insn::Fp2 { ftype: ft, op: op as u8, rd, rn, rm },
+                    0..=8 => Insn::Fp2 { ftype: ft, op: op as u8, rd, rn, rm },
                     _ => Insn::Unsup("fp-2src"),
                 }
             }
@@ -312,8 +323,13 @@ pub fn simd(w: u32) -> Insn {
     if w & 0xbf20fc00 == 0x0e00_0000 {
         return Insn::Unsup("vec-tbl");
     }
-    if w & 0xbfe08c00 == 0x2e000000 {
-        return Insn::Unsup("vec-ext");
+    if w & 0xbfe08400 == 0x2e000000 {
+        let q = bits(w, 30, 30) != 0;
+        let imm = bits(w, 14, 11) as u8;
+        if !q && imm >= 8 {
+            return Insn::Unsup("vec-ext");
+        }
+        return Insn::VExt { q, rd, rn, rm, imm };
     }
     if w & 0xbf3e0c00 == 0x0e300800 {
         return Insn::Unsup("vec-across");
