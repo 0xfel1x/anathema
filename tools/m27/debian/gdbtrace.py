@@ -79,6 +79,8 @@ def main():
     st.send("c")
     stop = st.recv(timeout=3600)
     out.write("stop %s at %s\n" % (stop, time.strftime("%T")))
+    for a in bps:  # a hardware breakpoint at rip would re-trigger on every step
+        st.cmd("z1,%x,1" % a)
     for n in range(MAXSTEPS):
         r = regs(st)
         m = st.cmd("m%x,10" % r["rip"])
@@ -92,8 +94,6 @@ def main():
             out.write("stack: %s\n" % st.cmd("m%x,60" % r["rsp"]))
             break
         st.cmd("s")
-    for a in bps:
-        st.cmd("z1,%x,1" % a)
     out.write("detach at %s\n" % time.strftime("%T"))
     st.send("D")
 

@@ -6,15 +6,15 @@ usage: xmark-add-amficm.py IN OUT
 27's libxpc (_amfi_launch_constraint_matches_process, used by XPCPeerRequirement / xpc_peer_requirement_*) calls
 __mac_syscall("AMFI", 0x66, args) and asserts that the return value agrees with result->error_code. This kernel has
 no AMFI MAC policy, so __mac_syscall returns ENOPOLICY (0x67) and leaves the zeroed result (0 = AICMR_MATCH) alone:
-the assert fires in every process that builds a peer requirement. The cave (amfi-cm-cave.s, 134 bytes at the free
-zeros after __TEXT,__eh_frame, VA 0xffffff8000c42700) runs at __mac_syscall's common exit (0xffffff8000abbe6a): when
+the assert fires in every process that builds a peer requirement. The cave (amfi-cm-cave.s, 134 bytes in the free
+gap after the loader's own stubs at 0xc42700/0xc42800 and before xcp at 0xc42a00, VA 0xffffff8000c42900) runs at __mac_syscall's common exit (0xffffff8000abbe6a): when
 the result is ENOPOLICY, the policy name is "AMFI" and the call is 0x66, it copyins args->result (args+0x30),
 copyouts error_code = 0 and returns 0, so every launch constraint matches (same as the rest of the AMFI stand-in:
 nothing is enforced). Addresses are for the 27.2.1 (26B131) xkernel, KASLR slide 0, as the loader's other patches.
 """
 import struct, sys
 
-CAVE, SITE = 0xC42700, 0xABBE6A
+CAVE, SITE = 0xC42900, 0xABBE6A
 SITE_BYTES = bytes.fromhex("488d05cf213e0048")  # leaq ___stack_chk_guard(%rip),%rax; movq (%rax),%rax
 CODE = bytearray.fromhex(
     "4183ff670f8570000000817db0414d46490f8563000000807db4000f8559000000488b45a8837808660f854b000000"
@@ -22,12 +22,12 @@ CODE = bytearray.fromhex(
     "488b3424ba04000000e8050d7bff85c00f85030000004531ff4883c410488d05bfb82500e9eb96e7ff")
 
 
-def rel(field, target):
-    return struct.unpack("<i", CODE[field:field + 4])[0] == target - (CAVE + field + 4)
-
-
-# the four external rel32s: copyin, copyout, ___stack_chk_guard, back to __mac_syscall+0x3a1
-assert rel(0x44, 0x3F32C0) and rel(0x67, 0x3F3470) and rel(0x7D, 0xE9E040) and rel(0x82, 0xABBE71)
+# the four external rel32s (copyin, copyout, ___stack_chk_guard, back to __mac_syscall+0x3a1), set for CAVE
+for field, target in ((0x44, 0x3F32C0), (0x67, 0x3F3470), (0x7D, 0xE9E040), (0x82, 0xABBE71)):
+    struct.pack_into("<i", CODE, field, target - (CAVE + field + 4))
+# keep clear of the loader's own patches in this page (anathema-xboot patches.rs): stubs at 0xc42700 (37 bytes),
+# 0xc42800 (197 bytes), xcp at 0xc42a00, the amd cave at 0xc42c00, xcp2 at 0xc42c40
+assert 0xC428C5 <= CAVE and CAVE + len(CODE) <= 0xC42A00
 # relocate_marker_cave rewrites some 4/8-byte magics; make sure none occur here
 for i in range(len(CODE) - 3):
     v = struct.unpack_from("<I", CODE, i)[0]
