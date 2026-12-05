@@ -37,6 +37,19 @@ session's aot7-aot8c on debian.
    stand-in). Do not put caves at 0xc42700/0xc42800: the loader's own early vm stubs live there (boot186 panicked
    at 0.1 s). boot188: `fixes/fix99-lwcrtest.c` gives matches=1, error_code 0 and a peer requirement. Both debian
    sticks carry the 34-entry blob.
+6. **Post-login stall from aot22 on (fixed, fix104).** loginwindow's main thread sat in `_LSOpenApplicationURL` ->
+   `_LSAgentGetConnection` (sync xpc to lsd), so Dock and Finder were never opened (`runs = 0`), even with every
+   Tahoe stand-in restored. lsd rebuilds its database each boot (diag boots are snapshot=on, so there is never a
+   csstore) and was waiting on a Spotlight query. The guest was starved: coreaudiod (~25% cpu) spun in
+   `BTAudioHALPlugin`'s xpc event handler re-looking-up a bluetooth service (there is no bluetoothd process), and
+   launchd (~50%) served those lookups. Crash-looping jobs (xprotectd, sharingd, axassetsd) were noise. fix104 moves
+   `/System/Library/Audio/Plug-Ins/HAL/BTAudioHALPlugin.driver` to `/usr/local/disabled`; boot192: launchd 10 s
+   of cpu in 6 min (was ~5 min in 12), Finder runs. The Dock stand-in still does not start (as in boot188). Why it
+   began at aot22 is not pinned down: the root differed from aot21 only in the recompiled Dock/Finder bytes.
+   Diags: fix100 (samples every lsd), fix102 (ps by cpu, mds, launchd exit counts), fix103 (short 16-round diag,
+   top exiting services, coreaudiod sample).
+7. **SMP=2 panics.** `-smp 2` dies early in `_cpu_thread_alloc` (`cpu_threads.c:200`, zero divisor
+   `topoParms.nPThreadsPerCore`). Not tried: `-smp 2,sockets=1,cores=2,threads=1`. Stay on SMP=1.
 
 Queue notes: my chains on debian are named `q1NN.sh` so the aot session's `chainaot*` scripts (which wait while any
 `chain1[5-9][0-9].sh` runs) do not deadlock with them. `/usr/local/bin/gptest` on the root is renamed to
