@@ -36,7 +36,10 @@ if [ $result = stall ]; then
 	echo "=== GS base $gsb" >> $T.stall; mon "x /96gx $(printf 0x%x $(( 0x$gsb - 0x200 )))" >> $T.stall
 	echo "=== rbp chain" >> $T.stall; b=$rbp
 	for n in $(seq 1 16); do l=$(mon "x /2gx 0x$b" | tail -1); echo "$l" >> $T.stall; nb=$(echo "$l" | awk '{print $2}' | sed 's/^0x//'); [ -z "$nb" ] && break; [ "$nb" = 0000000000000000 ] && break; b=$nb; done
-	echo "=== IDT 0..31 at $idt" >> $T.stall; mon "x /64gx 0x$idt" >> $T.stall
+	echo "=== IDT 0..255 at $idt" >> $T.stall; mon "x /512gx 0x$idt" >> $T.stall
+	echo "=== IDT phys" >> $T.stall; mon "gva2gpa 0x$idt" >> $T.stall
+	urip=$(mon "x /1gx $(printf 0x%x $(( 0x$sp + 0x50 )))" | tail -1 | awk "{print \$2}")
+	echo "=== user code at $urip" >> $T.stall; mon "x /12i $(printf 0x%x $(( urip - 16 )))" >> $T.stall; mon "x /48bx $(printf 0x%x $(( urip - 16 )))" >> $T.stall
 	echo "=== stack at RSP $sp" >> $T.stall; mon "x /96gx 0x$sp" >> $T.stall
 	echo "=== frame at RBP $bp" >> $T.stall; mon "x /16gx 0x$bp" >> $T.stall
 fi
