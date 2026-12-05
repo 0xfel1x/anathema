@@ -54,6 +54,14 @@ session's aot7-aot8c on debian.
    the user's and the system's (the system one is now mode 600 root). aot36: no minibuddy lines, the recompiled
    27 Dock, Finder and SystemUIServer all stay up. Still: SkyLight never delivers kSLSCoordinatedLoginNotification
    (Dock times out after ~100 s and commits the transition itself), and the screen stays black. That is the next wall.
+9. **Black screen after login (root-caused, fix pending on the aot side).** boot193 (fix106 diag: `winlist` +
+   WindowServer log): session login done, display active and awake, but only WindowServer's own desktop-level
+   1280x800 window is on screen; the Menubar window and the cursor are off, Dock has a single 0x0 window, and
+   `screencapture` fails ("could not create image from display"). gui/501/com.apple.wallpaper.agent crash-loops in
+   dyld: `DynamicDesktop.framework` exists only in the arm64e shared cache (not on disk, not in the Rosetta
+   cryptex). 27's Dock leaves the wallpaper to WallpaperAgent ("Bypassing wallpaper window creation in the Dock"),
+   so nothing draws it, and the coordinated login (kSLSCoordinatedLoginNotification) never completes. Fix: an
+   x86_64 DynamicDesktop (and the rest of WallpaperAgent's closure) from m27aot.
 7. **SMP=2 panics.** `-smp 2` dies early in `_cpu_thread_alloc` (`cpu_threads.c:200`, zero divisor
    `topoParms.nPThreadsPerCore`). Not tried: `-smp 2,sockets=1,cores=2,threads=1`. Stay on SMP=1.
 
