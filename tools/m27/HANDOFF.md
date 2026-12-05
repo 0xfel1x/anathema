@@ -1,6 +1,37 @@
 # macOS 27 userspace on the 27 kernel: handoff
 
-## 2026-12-04: loginwindow and the login panel (read this first)
+## 2026-12-05: after login, and the user #GP hang (read this first)
+
+Login works with autologin (fix89, kcpassword; test password not committed). launchd, loginwindow, logind,
+diskarbitrationd and the other arm-only executables are still Tahoe stand-ins. Boots boot175-185 plus the aot
+session's aot7-aot8c on debian.
+
+1. **First wall after login: loginwindow waits on UserAccountUpdater (workaround, fix93).** loginwindow only demands
+   Dock/Finder/SystemUIServer after UAU exits, and UAU hung in the ScreenTimeUAU plugin (ScreenTimeUAUTool).
+   fix93 moves `ScreenTimeUAU.bundle` to `/System/Library/CoreServices/UAUPlugins.off/`. Dock then starts; the
+   arm-only 27 Dock is the aot session's recompiled one (branch m27-aot), and it now crashes in a Swift/MobileGestalt
+   call (see 3).
+2. **Every user #GP hung the VM (fixed: stick `xmark.bin`).** Not a kernel bug. `/anathema/xmark.bin` (early-boot
+   marker hooks from the real-hardware bring-up; no generator in the repo) had an entry patching the #GP trampoline
+   at __HIB 0x102550 with `jmp rel32` to a marker cave at 0xb2dc00. Trampolines run from the dblmap alias, so the
+   jump landed at dblmap+0xa2dc00 (unmapped): #PF on IST1 with user GS, recursive fault, hang. Found with the tripwire
+   kernel (`debian/trip-xkernel.py`, halts when a trampoline is entered with user GS) and a gdbstub single-step
+   (`debian/diagboot3.sh` + `debian/gdbtrace.py`), which showed runtime bytes `e9 ab b6 a2 00` at the trampoline.
+   `debian/xmark-drop.py IN OUT 102550` removes it; both debian sticks now carry the 33-entry blob (original kept
+   as `~/m27/xmark-orig.bin` on debian). aot8c confirms: Dock gets SIGSEGV and the system keeps running. The same
+   blob would hang rift's PC on the first user #GP, so use the fixed one there too.
+3. **Dock crash (aot side).** SIGSEGV in libMobileGestalt `MGIsDeviceOneOfType` (`movdqu (%rbx)` with
+   rbx=0x7ffffffffff8), called from the recompiled Dock's "simulated control accent color" path. MGIsDeviceOneOfType
+   is variadic, so the likely cause is arm64 (stack) vs x86_64 (register) vararg marshalling in the aot import thunk.
+4. **Zero-fill is fine.** bsstest/bsstest2 (fix95/fix98: exe and dylib, 256 KiB bss, with __LINKEDIT or a 1 MiB r-x
+   segment after __DATA) read 0 nonzero bss bytes. The kernel's load_segment maps round(fileoff+filesize) from the
+   file and zero-fills the rest. Dock6's bss junk came from its own layout; the aot linker now pads (Dock7+).
+
+Queue notes: my chains on debian are named `q1NN.sh` so the aot session's `chainaot*` scripts (which wait while any
+`chain1[5-9][0-9].sh` runs) do not deadlock with them. `/usr/local/bin/gptest` on the root is renamed to
+`gptest.off` (it deliberately raises a user #GP).
+
+## 2026-12-04: loginwindow and the login panel
 
 **The login panel draws (boot174):** clock, user `anathema`, password field. Up about 5 min after power-on; loginwindow
 and SecurityAgent keep the same pids (`shots/boot174_login_panel.png` on debian). The panel is 27's own SecurityAgent
