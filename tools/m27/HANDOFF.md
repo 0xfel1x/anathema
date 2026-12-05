@@ -17,7 +17,7 @@ session's aot7-aot8c on debian.
    jump landed at dblmap+0xa2dc00 (unmapped): #PF on IST1 with user GS, recursive fault, hang. Found with the tripwire
    kernel (`debian/trip-xkernel.py`, halts when a trampoline is entered with user GS) and a gdbstub single-step
    (`debian/diagboot3.sh` + `debian/gdbtrace.py`), which showed runtime bytes `e9 ab b6 a2 00` at the trampoline.
-   `debian/xmark-drop.py IN OUT 102550` removes it; both debian sticks now carry the 33-entry blob (original kept
+   `debian/xmark-drop.py IN OUT 102550` removes it; the debian sticks carried the 33-entry blob until item 5 added one entry (original kept
    as `~/m27/xmark-orig.bin` on debian). aot8c confirms: Dock gets SIGSEGV and the system keeps running. The same
    blob would hang rift's PC on the first user #GP, so use the fixed one there too.
 3. **Dock crash (aot side).** SIGSEGV in libMobileGestalt `MGIsDeviceOneOfType` (`movdqu (%rbx)` with
@@ -26,6 +26,17 @@ session's aot7-aot8c on debian.
 4. **Zero-fill is fine.** bsstest/bsstest2 (fix95/fix98: exe and dylib, 256 KiB bss, with __LINKEDIT or a 1 MiB r-x
    segment after __DATA) read 0 nonzero bss bytes. The kernel's load_segment maps round(fileoff+filesize) from the
    file and zero-fills the rest. Dock6's bss junk came from its own layout; the aot linker now pads (Dock7+).
+
+5. **libxpc LWCR assert (fixed: stick `xmark.bin` cave).** 27's libxpc (`amfi_launch_constraint_matches_process`,
+   behind `XPCPeerRequirement` / `xpc_peer_requirement_*`) calls `__mac_syscall("AMFI", 0x66)` and asserts that the
+   return value agrees with `result.error_code`. There is no AMFI MAC policy (stand-in; m1guelkx's nub also skips
+   it), so the syscall returned ENOPOLICY and left the zeroed result (= match): the assert killed the aot Dock and
+   would kill anything that builds a peer requirement. `debian/xmark-add-amficm.py` (source `amfi-cm-cave.s`) adds
+   a cave at 0xc42900 hooked at `__mac_syscall`'s exit: for ENOPOLICY + "AMFI" + call 0x66 it writes
+   error_code 0 and returns 0, so every launch constraint matches (nothing is enforced, like the rest of the
+   stand-in). Do not put caves at 0xc42700/0xc42800: the loader's own early vm stubs live there (boot186 panicked
+   at 0.1 s). boot188: `fixes/fix99-lwcrtest.c` gives matches=1, error_code 0 and a peer requirement. Both debian
+   sticks carry the 34-entry blob.
 
 Queue notes: my chains on debian are named `q1NN.sh` so the aot session's `chainaot*` scripts (which wait while any
 `chain1[5-9][0-9].sh` runs) do not deadlock with them. `/usr/local/bin/gptest` on the root is renamed to
