@@ -48,6 +48,12 @@ session's aot7-aot8c on debian.
    began at aot22 is not pinned down: the root differed from aot21 only in the recompiled Dock/Finder bytes.
    Diags: fix100 (samples every lsd), fix102 (ps by cpu, mds, launchd exit counts), fix103 (short 16-round diag,
    top exiting services, coreaudiod sample).
+8. **MiniBuddy wait (fixed, fix105).** loginwindow logged "MiniBuddyLaunch pref is set", started minibuddy and
+   waited for minibuddy-ready instead of desktop-ready, so it never launched Dock/Finder/SUIS (same wall as on
+   rift's root under WHPX). The key was in neither loginwindow plist; fix105 writes `MiniBuddyLaunch = false` to
+   the user's and the system's (the system one is now mode 600 root). aot36: no minibuddy lines, the recompiled
+   27 Dock, Finder and SystemUIServer all stay up. Still: SkyLight never delivers kSLSCoordinatedLoginNotification
+   (Dock times out after ~100 s and commits the transition itself), and the screen stays black. That is the next wall.
 7. **SMP=2 panics.** `-smp 2` dies early in `_cpu_thread_alloc` (`cpu_threads.c:200`, zero divisor
    `topoParms.nPThreadsPerCore`). Not tried: `-smp 2,sockets=1,cores=2,threads=1`. Stay on SMP=1.
 
