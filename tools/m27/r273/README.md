@@ -195,3 +195,9 @@ left alone.
   SystemUIServer and Finder, plus the WallpaperAgent excwatch probe. Note these builds keep app-sandbox in
   WallpaperAgent's entitlements (fix273k had stripped it from the old one); the fix273m/fix273y cache patches should
   cover that now.
+- b273zh (fix273wd): the fresh WallpaperAgent stays up (0 exits, excwatch caught nothing), so the stale-build
+  diagnosis holds. WindowManager up with its Wallpaper window, screen white again. WallpaperAgent now gets
+  `WallpaperExtensionError (3)` from makeWallpaper / view model queries and NSCocoaErrorDomain 4099 (XPC connection
+  invalid) from the aerials extension (restoreSelectedChoices, Acquire Wallpaper, snapshot), and no wallpaper
+  extension shows up in launchd's exit counts. Finder still loops (57). b273zi (fix273we) logs all wallpaper +
+  extensionkit messages to see whether the extensions launch at all with this WallpaperAgent (it keeps app-sandbox).
