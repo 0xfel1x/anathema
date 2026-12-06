@@ -153,3 +153,10 @@ left alone.
   (no Sandbox policy) and aborts "XPC service requested sandbox, but ...". fix273m doesn't cover this check.
 - `fix273wm` (rebuild session): the recompiled 27.3 WindowManager (the Tahoe stand-in SIGSEGVs, 57 exits). b273zc.
 - `fix273y-apply.sh` (b273zd, on top of fix273wm): libxpc `jne` -> `jmp` over that trap (table in `../cache273.md`).
+- b273zc (fix273wm): the recompiled WindowManager still SIGSEGVs (57 runs, 968 ms each against 399 for the stand-in).
+  aot-side; the rebuild session's fix273wa excwatch probe catches it (b273ze).
+- b273zd (fix273y): the wallpaper extensions run: 0 SIGILL, they answer WallpaperAgent's `provideSettingsViewModels`,
+  the legacy one loads the screen saver modules. Screen still black with one "disk not readable" dialog. WallpaperAgent
+  still loses its WindowManager connection (WMClientWindowManager "Connection interrupted"), so WindowManager is next.
+  (The VM has no `xxd`, so fix273y's before/after check printed nothing; the cache size is right, 920780800. The
+  script uses `od` now.)
