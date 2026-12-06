@@ -39,3 +39,10 @@ left alone.
 - b273b: no panic. `init_featureflags exited 134 (ignored)`, loginwindow starts, LFSMRegisterSessionAgent result 0,
   WindowServer owns the 1280x800 display (black, `shots/b273b.png`). The root still has only Tahoe stand-ins: the aot
   session's recompiled 27 Dock/Finder/SystemUIServer/WallpaperAgent swaps are not applied to this root yet.
+- b273c: no diag data (the root had an old m27diag that only prints to serial). fix106 (latest m27diag + winlist) applied.
+- b273d (diag): autologin works on 27.3, console=anathema, ~50 user agents incl. ControlCenter, but no
+  Dock/Finder/SystemUIServer: UserAccountUpdater never exits (the 27.2.1 wall from fix93, more plugins now).
+- `fix273e-apply.sh` moves every UAU plugin to `UAUPlugins.off` (blunt; bisect later).
+- b273e (diag): Finder and SystemUIServer (Tahoe stand-ins) start, the cursor shows on a black 1280x800 screen
+  (`shots/b273e_end.png`). No Dock: the Tahoe Dock needs the arm-only DynamicDesktop. Next: the aot swaps
+  (recompiled 27 Dock, WallpaperAgent and DynamicDesktop closure) against this root.
