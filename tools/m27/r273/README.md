@@ -97,3 +97,11 @@ left alone.
   no wallpaper, and the recompiled Finder now loops (54) on an uncaught
   `-[__NSCFConstantString nodeIs:error:]: unrecognized selector` (aot-side binding bug, it gets further now).
 - b273u (`fix273u-wtest.sh`): tccd under exccatch + wallpaper/tccd/containermanagerd error log.
+- b273u: the next wall is kernel-side. containermanagerd now answers the user tccd with error 98 `NOT_CODESIGNED`
+  (`_container_query_get_result_at_index: error = 3->(98)`), and the system tccd logs
+  `SecTaskCopySigningIdentifier(): no signing identifier` for live processes (WindowServer, pid 116) and
+  `Failed csops_audittoken()`. So csops gives no code signing identity for any process on this kernel (AMFI is
+  codeless in the KC). Containers, TCC (per-user tccd base dir) and the wallpaper extensions (still SIGILL; aerials
+  `restoreSelectedChoices` 4099) all key off that identity. Fix belongs in the kernel/xmark patches: keep the cs blob
+  and identity registration working (csops CS_OPS_IDENTITY / CS_OPS_BLOB) while AMFI stays permissive; patching
+  each daemon's identity check in userspace would only move the failure.
