@@ -27,3 +27,15 @@ Not booted yet: the stick needs the 27.3 kernel, kext collection and the ported 
   the entitlement-import rename; CoreAnalyticsFamily, IOHIDFamily, IOGraphicsFamily and IOAcceleratorFamily2 are the
   Tahoe (25G342) copies, unchanged. kcbuild reports 3 unresolved AppleMobileFileIntegrity symbols (AMFI is codeless).
 - Still needed from the kernel-port work: BOOTX64.EFI, xcp*.bin, xklog.bin and xmark.bin for 27.3.
+
+## First boots (2026-12-06, debian, `stick_m27_273.img`)
+
+The stick is debian `~/m27/stick_m27_273.img`, built from the kernel-port session's staged files
+(`~/aiyansclaude-work/r273-stick/`) with the same xargs as before plus `anxcsrint=1`. The old `stick_m27.img` (27.2.1) is
+left alone.
+- b273a: the 27.3 kernel, ported loader and KC boot, the root mounts and launchd starts, then a panic:
+  `init_featureflags[16] exited -- exit reason namespace 2 subcode 0x6` (the Tahoe stand-in aborts).
+- `fix273c-apply.sh` wraps it like the 27.2.1 root did (runs `init_featureflags.tahoe`, logs, exits 0).
+- b273b: no panic. `init_featureflags exited 134 (ignored)`, loginwindow starts, LFSMRegisterSessionAgent result 0,
+  WindowServer owns the 1280x800 display (black, `shots/b273b.png`). The root still has only Tahoe stand-ins: the aot
+  session's recompiled 27 Dock/Finder/SystemUIServer/WallpaperAgent swaps are not applied to this root yet.
