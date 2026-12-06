@@ -166,3 +166,12 @@ left alone.
   rdi, arm64 in x8. The aot call bridge doesn't move x8 to rdi for this import, so the result pointer is NULL.
   aot-side sret bug (callers in the binary at 0x101bc8c06 / 0x101bc20f3, i.e. rip - load 0x100a65000 + 0x100000000);
   likely the same for every struct-returning SkyLight/CoreGraphics import the recompiled binaries call.
+- aot sret fix (in the xboot-m27 checkout, branch m27-aot, NOT committed: that tree already has the recompiler
+  owner's uncommitted work, sret_call included): `sret_call` in `tools/m27/aot/src/lift.rs` now also shifts x8 into
+  the hidden first argument for plain C imports that `classify()` leaves `Kind::Generic` (new
+  `bridge::is_generic`, Swift `$s`/`$S`/`swift_` names excluded since swiftcc keeps x8 -> rax). `M27AOT_SRET_LOG=1`
+  lists the shifted sites. cargo test 6/6, cxx_sret_test matches. WindowManager: 5 sites (3 SLSDisplayGetTiming,
+  SLEventGetLocalToDesktopTransform, CGSSpaceGetTransform). Rebuilt to `aot/work/sret/WindowManager.x86`.
+- b273zf (fix273wb = that WindowManager, run by qb273a.sh): WindowManager.agent 0 exits (was 57), and it owns a new
+  1280x800 desktop-layer window "WindowManager | Wallpaper". The screen goes from black to white: the wallpaper
+  window exists, its content isn't drawn yet.
