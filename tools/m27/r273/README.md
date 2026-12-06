@@ -63,3 +63,10 @@ left alone.
   of its dylibs are in the 27.3 x86 cache. 27.2.1's aot38 failed the same way (LOAD FAIL rc=132).
 - b273i (`fix273i-wtest.sh`, one-shot LaunchDaemon `m27.wtest.plist`): DYLD_PRINT_* gives no output at all.
 - b273j (`fix273j-wtest.sh`): dlopen each of the 62 libraries in its own perl process to find the one that traps.
+- b273j: all 62 libraries dlopen fine one by one; the agent dies right after libsystem_secinit's AppSandbox setup
+  (secinitd answers, then a corpse). It has `com.apple.security.app-sandbox`; Dock does not. Same SIGILL loop as
+  photolibraryd: the sandbox traps on this VM.
+- `fix273k-apply.sh` + `strip_sandbox.sh`: the 3 wallpaper builds re-signed ad hoc without app-sandbox (plutil can't
+  remove a dotted key, so it's done with plistlib). b273k: WallpaperAgent stays up (no SIGILL exits), Dock, Finder,
+  SystemUIServer up, but still black: no WallpaperAgent window, Dock's only window is 0x0, Menubar window off.
+- b273l (`fix273l-wtest.sh`): sample of WallpaperAgent after 75 s, its log, and the aot runtime log.
