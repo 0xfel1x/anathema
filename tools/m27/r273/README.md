@@ -147,3 +147,9 @@ left alone.
   (fix273m patches libsystem_secinit/libsystem_sandbox in the cache), so app-sandbox was never the extensions' trap.
 - `fix273xb-apply.sh` (b273zb): undo fix273x (`X.sandboxed` back), then the other session's fix273za excwatch probe
   (`../excwatch.c`), which catches the extensions' SIGILL in place: rip, cache slide, bytes, backtrace.
+- b273zb (fix273xb, excwatch): every wallpaper extension traps at the same `ud2`, libxpc `_xpc_objc_main+0xf2`
+  (0x7ff807f9840e), called from ExtensionFoundation `_EXRunningExtension.resume` -> `xpc_main`. The service plist has
+  `_SandboxProfile` + `_OmitSandboxParameters`, so libxpc asks `sandbox_check(getpid())` whether it's sandboxed, gets 0
+  (no Sandbox policy) and aborts "XPC service requested sandbox, but ...". fix273m doesn't cover this check.
+- `fix273wm` (rebuild session): the recompiled 27.3 WindowManager (the Tahoe stand-in SIGSEGVs, 57 exits). b273zc.
+- `fix273y-apply.sh` (b273zd, on top of fix273wm): libxpc `jne` -> `jmp` over that trap (table in `../cache273.md`).

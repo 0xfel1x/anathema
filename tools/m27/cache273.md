@@ -37,3 +37,11 @@ Re-signed: main .sig 7143424 bytes at 913637376, .06 .sig 8912896 bytes at 11392
 | main | 239446580 | 0x7ff80e45aa34 | TCC `TCCAccessLaunchDisclosurePromptIfNeeded` (void): sync xpc to the user tccd from `-[NSApplication init]` | 55 -> c3 |
 
 Main re-signed again on top of fix273m (same .sig size and offset).
+
+## XPC service sandbox check (fix273y)
+
+| file | offset | vmaddr | what | old -> new |
+|---|---|---|---|---|
+| main | 133792766 | 0x7ff807f983fe | libxpc `_xpc_objc_main`: `sandbox_check(getpid())` == 0 -> ud2 "XPC service requested sandbox"; jump over it | 7510 -> eb10 |
+
+Main re-signed on top of fix273m + fix273o (all four main patches applied to a pristine copy, same .sig size and offset).
