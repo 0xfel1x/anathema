@@ -132,3 +132,13 @@ left alone.
   `com.apple.security.app-sandbox`, the libsystem_secinit trap fix273k removed from WallpaperAgent.
 - `fix273x-apply.sh` (b273za): those 11 extensions, thinned to x86_64 from the host's 27.3 and re-signed by
   `strip_sandbox.sh`; originals kept as `X.sandboxed`.
+- b273y (try-3 kernel really on the stick): csops status now says 0x20000001 (CS_SIGNED|CS_VALID). NOT_CODESIGNED 0,
+  "no signing identifier" 0, "failed to get base directory" 0. The user tccd stays up, containermanagerd serves
+  containers. Still no wallpaper. The probe hung: the tccd exccatch step never returns now that tccd lives, so
+  fix273v's log step never ran.
+- b273z (run by the other 27.3 session with its fix273w probe): the wallpaper aerials extension still SIGILLs right
+  after spawn, then WallpaperAgent logs `restoreSelectedChoices` 4099. tccd still can't resolve some audit tokens
+  (`proc_pidpath_audittoken() failed from PID[0]`, garbage pids), which is a separate issue.
+- `../excwatch.c` + `fix273z-wtest.sh` (img fix273za): catch the extension's SIGILL in place (task_for_pid +
+  task_set_exception_ports on any process whose path contains `.appex/Contents/MacOS/Wallpaper`). Handed to the
+  other session to run.
