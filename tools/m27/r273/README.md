@@ -211,3 +211,25 @@ left alone.
 - fix273wh (b273zl): the full imageFile config, made with PropertyListEncoder (`wallpaper/imagefile_cfg.swift`):
   type, dateAdded, originalURL, originalURLBookmarkData, copyURL, cloneURL, originatingBundle{Identifier,Name}
   (keys from WallpaperTypes' strings), plus chown of `com.apple.wallpaper`.
+- b273zm/zn (fix273wi/wj): the image extension doesn't crash; its `acquire` throws NSCocoaErrorDomain 4865 "The
+  data couldn't be read because it is missing" (Enable-Private-Data on gives no key). Cause: with a non-empty
+  `Files`, WallpaperImageExtension decodes `Configuration` as `WallpaperImageCore.ImageWallpaperConfiguration`
+  {placement: Int32 (FillScreen 4, Centered 3, Tile 2), backgroundColor: {components: [Double], colorSpace: Data
+  (bplist of CGColorSpaceCopyPropertyList)}}, no `type` key -> keyNotFound 'placement'. With `Files = []` it decodes
+  WallpaperTypes `ImageChoiceConfiguration` {type, url:{relative}} instead. Solid color, no file: provider
+  `com.apple.wallpaper.extension.gradient`, `{type: systemColor, systemColor: {electricBlue: {}}}`. fix273wn uses
+  the ImageWallpaperConfiguration blob (decodes with Apple's own types on the host).
+- Finder `-[__NSCFConstantString nodeIs:error:]` root cause (aot runtime, rt/aot_abi.c): a lifted->lifted objc send
+  of a method returning a small C++ class by value (TFENode, TString, shared_ptr: non-trivial copy ctor, so arm
+  returns it through x8 even at 8 bytes) went P_TYPED through x86 objc_msgSend; aot_enter_typed_c gave the callee a
+  scratch x8 and read x0, so the caller's [sp] slot stayed stale (an empty constant CFString). Fix: in
+  aot_msgsend P_TYPED, if class_getMethodImplementation gives this image's own typed stub (`lea r11,[rip+TE]; jmp
+  aot_enter_typed`), call the lifted function directly with the arm state. Second bug in the same path: an HFA
+  return > 16 bytes (CGRect) from a lifted method called by x86 code was never copied into the sret buffer.
+  Also tightened sret_call (lift.rs): stop at Bcond/Cbz/Tbz, never shift operator new/delete, __tlv_bootstrap or
+  strlen, and accept `mov x8, reg` only for C++ imports. (Uncommitted in the xboot-m27 m27-aot tree.)
+- b273zo (fix273wk, Finder + WindowManager rebuilt): nodeIs exception gone; one Finder reaches SignalReady, later
+  ones still exit (54/boot) after `assertion failed: libxpc.dylib + 97151` (in launch_extension_check_in_live_4UIKit).
+- b273zp (fix273wl, Dock + SystemUIServer + WallpaperAgent rebuilt with the runtime fixes): first 27 desktop.
+  The Dock bar draws (window 0x0 -> 1280x800, the CGRect fix), and the Golden Gate wallpaper shows. Menubar window
+  still offscreen (y=-30). Dock icon requests each block 50-70 s (iconservices store missing).
