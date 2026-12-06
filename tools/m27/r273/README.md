@@ -201,3 +201,13 @@ left alone.
   invalid) from the aerials extension (restoreSelectedChoices, Acquire Wallpaper, snapshot), and no wallpaper
   extension shows up in launchd's exit counts. Finder still loops (57). b273zi (fix273we) logs all wallpaper +
   extensionkit messages to see whether the extensions launch at all with this WallpaperAgent (it keeps app-sandbox).
+- b273zi/zj (fix273we/wf probes): with the fresh WallpaperAgent the extensions do launch; aerials builds its
+  AVPlayer for `/System/Library/Wallpapers/.default/Golden Gate.mov` and answers `acquire`, but 1 frame enqueued /
+  0 displayed (timebase rate 0; no GPU) and every aerial asset download times out (no network). The VM's
+  Store/Index.plist has `Provider "default"` (empty config) = that aerial.
+- fix273wg (b273zk): Index.plist -> `com.apple.wallpaper.extension.image` + Files [{relative: Solid Colors/Electric
+  Blue.png}] with config {type: imageFile}: WallpaperAgent picks the image extension but its decode fails, 4865
+  (value not found). Also my mkdir left `com.apple.wallpaper` root-owned (it didn't exist on disk).
+- fix273wh (b273zl): the full imageFile config, made with PropertyListEncoder (`wallpaper/imagefile_cfg.swift`):
+  type, dateAdded, originalURL, originalURLBookmarkData, copyURL, cloneURL, originatingBundle{Identifier,Name}
+  (keys from WallpaperTypes' strings), plus chown of `com.apple.wallpaper`.
