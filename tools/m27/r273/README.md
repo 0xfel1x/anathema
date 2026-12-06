@@ -46,3 +46,10 @@ left alone.
 - b273e (diag): Finder and SystemUIServer (Tahoe stand-ins) start, the cursor shows on a black 1280x800 screen
   (`shots/b273e_end.png`). No Dock: the Tahoe Dock needs the arm-only DynamicDesktop. Next: the aot swaps
   (recompiled 27 Dock, WallpaperAgent and DynamicDesktop closure) against this root.
+- Root cause of the UAU hang (b273d's sample): CalendarMigrationUserAccountUpdaterPlugin -> ReminderKit
+  `_postMigrationLocalAccountCleanup` -> sync NSXPC to remindd that never replies.
+- `fix273f-apply.sh` puts every plugin back except CalendarMigration and ScreenTimeUAU. b273f: UAU exits, but
+  loginwindow then sees MiniBuddyLaunch set and runs Setup instead of the desktop.
+- `fix273g-apply.sh` also moves MiniLauncherPlugin aside (it sets MiniBuddyLaunch during UAU) and writes false again.
+  b273g: "MiniBuddyLaunch pref is NOT set", ControlCenter, SystemUIServer and Finder up. Off now: CalendarMigration,
+  MiniLauncherPlugin, ScreenTimeUAU (34 of 37 plugins run).
