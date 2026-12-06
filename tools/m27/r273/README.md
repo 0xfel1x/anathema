@@ -17,3 +17,13 @@ How the 27.3 root on debian was built (2026-12-06). Everything ran from the 27.3
    `fix273b-apply.sh` (merges dslocal users/groups from the recovery: the host can't read the template's dslocal).
 
 Not booted yet: the stick needs the 27.3 kernel, kext collection and the ported loader/xmark patches.
+
+## Stick parts (staged on debian `~/m27/r273/stick273/`)
+
+- `xkernel`: the 27.3 KDK kernel unchanged (= the host's `/System/Library/Kernels/kernel`, sha256 1ca826ab…).
+- `xkc.bin`: `~/aiyansclaude-work/kdk/xkc_273p.bin`, the same kcbuild line as `mkkc_ana.sh` with the kernel and the
+  second KDK switched to `k_26C5056a`, overrides from `kdk/ext_ovr273/`, plus the IONDRV timing patch (2 hits). Same 58
+  kexts with code as before. lifs, AppleGPUWrangler and AppleGraphicsDeviceControl were regenerated from 27.3 with
+  the entitlement-import rename; CoreAnalyticsFamily, IOHIDFamily, IOGraphicsFamily and IOAcceleratorFamily2 are the
+  Tahoe (25G342) copies, unchanged. kcbuild reports 3 unresolved AppleMobileFileIntegrity symbols (AMFI is codeless).
+- Still needed from the kernel-port work: BOOTX64.EFI, xcp*.bin, xklog.bin and xmark.bin for 27.3.
