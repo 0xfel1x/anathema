@@ -89,3 +89,6 @@ left alone.
   `[[self directoryManager] baseDirectory]` is nil for a non-system tccd (TCCDDirectoryManager gets its path from the
   container manager). The user containermanagerd exits 0 after ~250 ms, 66-84 times per boot (b273h/m/q).
 - b273s (`fix273s-wtest.sh`): containermanagerd's log.
+- b273s: the user containermanagerd fails "creating working directories" with EACCES (`~/Library/Containers` missing),
+  then "EXITING AFTER REPLYING ... error=91 (DURING_STARTUP)": every client (the user tccd's base dir included) gets an
+  error. `fix273t-apply.sh` logs who owns the home, chowns it to 501:20 and pre-creates the container roots.
