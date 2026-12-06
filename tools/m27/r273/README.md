@@ -175,3 +175,12 @@ left alone.
 - b273zf (fix273wb = that WindowManager, run by qb273a.sh): WindowManager.agent 0 exits (was 57), and it owns a new
   1280x800 desktop-layer window "WindowManager | Wallpaper". The screen goes from black to white: the wallpaper
   window exists, its content isn't drawn yet.
+- Rebuilt with the sret fix into `aot/work/sret/` (WallpaperAgent, its 2 appexes, Dock, SystemUIServer; entitlements
+  identical to `work/all`). Only Dock has C-import sret sites (18: SLSDisplayGetTiming 8, CAColorMatrixConcat 6,
+  SLEventGetLocalToDesktopTransform 2, CGSSpaceGetTransform 2).
+- b273zg (fix273wc: sret-fixed Dock + excwatch on WallpaperAgent, run by qb273b.sh): WindowManager still up with its
+  Wallpaper window; Dock window still 0x0. The recompiled WallpaperAgent (work/all build, no sret sites) SIGSEGVs
+  (15 runs) in a Swift concurrency job: `swift_unknownObjectRetain+0x22` (`and rax,[rdi]`, rdi = 0x155799fe garbage
+  object) <- `swift_cvw_initWithCopy+0xbb` <- recompiled `_U_1001c879c+0x86` <- runtime <- `_U_1001b8398` <-
+  `_U_1001b71ec+0x2ab0` <- ... <- `_U_1001c8760` <- `swift::runJobInEstablishedExecutorContext`. A value-witness copy
+  of a garbage existential/object: aot Swift async ABI side (arm pcs are the `_U_` names), not a root fix.
