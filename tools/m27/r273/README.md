@@ -1,0 +1,19 @@
+# 27.3 (26C5056a) root on debian
+
+How the 27.3 root on debian was built (2026-12-06). Everything ran from the 27.3 host.
+
+1. `exports273.sh OUT`: the export list (x86 cache + on-disk x86_64 Mach-O + Tahoe stand-ins + arm64e cache
+   exports via `dyld_info -exports`, matching what the 27.2.1 list held). It became `m27/exports_all.txt`; the old
+   one is `exports_all_26B131.txt`.
+2. Cache: `../cache273.md` (patched main cache, 4 KiB sigs in `m27/fixpay273`).
+3. `stream_root.sh`: `build_root.py` piped through zstd into debian `~/m27/r273/inst.img` at MiB 1, sha256 checked on
+   both ends (28.2 GB raw; 574 stand-ins, 611 dropped, 465 weakened).
+4. `build_overlay.py` + `build_signed.py` (154 re-signed stand-ins) + the patched cache + `private/var/m27fix/`
+   (fixpay273) joined into `overlay2.tar`; `assemble.sh` places it and writes `inst_final.sh` (MAINMB=27445).
+5. Target: `udif_disk.py m27blank_ro.dmg blank.raw 36507222016` then `qemu-img convert` to qcow2. Same blank, so
+   the volume UUID stays EC448544-7214-4858-BDD5-5065010092B7 and the stick's boot-uuid is unchanged.
+6. `INST=r273/inst.img ./run.sh inst i273 5400` (14 min untar), then `fix273-apply.sh` (replays fix2 5 7 21 37 39 56
+   61 62 65 67 68 74 88 89 93 104 105; the 27.3 WindowServer and logind entitlements are identical to 27.2.1), then
+   `fix273b-apply.sh` (merges dslocal users/groups from the recovery: the host can't read the template's dslocal).
+
+Not booted yet: the stick needs the 27.3 kernel, kext collection and the ported loader/xmark patches.
