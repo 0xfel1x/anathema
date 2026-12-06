@@ -166,10 +166,3 @@ left alone.
   rdi, arm64 in x8. The aot call bridge doesn't move x8 to rdi for this import, so the result pointer is NULL.
   aot-side sret bug (callers in the binary at 0x101bc8c06 / 0x101bc20f3, i.e. rip - load 0x100a65000 + 0x100000000);
   likely the same for every struct-returning SkyLight/CoreGraphics import the recompiled binaries call.
-- b273ze (fix273wa, excwatch on the recompiled 27.3 WindowManager): SIGSEGV (EXC_BAD_ACCESS) in SkyLight
-  `display_get_timing_common` (0x7ff805bf8981, `movupd %xmm0,(%rbx)` with rbx = 0), called from `SLSDisplayGetTiming`,
-  called from WindowManager code (frame #1 at binary 0x101bc8c06 = 0x10262dc06 - main 0x100a65000 + 0x100000000).
-  `SLSDisplayGetTiming` returns a 64-byte struct: on x86-64 the caller passes the result pointer in rdi (sret) and
-  the display id in esi. The recompiled caller left rdi = 0, i.e. the arm64 x8 indirect-result pointer is not moved
-  to rdi (nor the arguments shifted) when the aot code calls an x86 cache function that returns a large struct.
-  Aot-side ABI bridge bug, not a root fix; any large-struct return into the x86 cache is affected.
