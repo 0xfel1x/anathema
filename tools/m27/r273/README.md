@@ -105,3 +105,7 @@ left alone.
   `restoreSelectedChoices` 4099) all key off that identity. Fix belongs in the kernel/xmark patches: keep the cs blob
   and identity registration working (csops CS_OPS_IDENTITY / CS_OPS_BLOB) while AMFI stays permissive; patching
   each daemon's identity check in userspace would only move the failure.
+- b273v (kernel patch try 1 on `stick_m27_273cs.img`, plus `cs.pl`, which reads csops STATUS/IDENTITY from perl): every
+  process has csflags 0x1 (CS_VALID) and IDENTITY fails with ENOENT. The four CS_VALID gates I nopped were the wrong ones.
+- `../kpatch_csvalid.py` now patches the real gate: in csops_internal IDENTITY/TEAMID need a blob AND CS_SIGNED
+  (0x20000000), which nothing sets without AMFI. `andl $0x20000000; je ENOENT` -> nop6 at 0xffffff80007fdd16. b273w.
