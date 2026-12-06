@@ -142,3 +142,8 @@ left alone.
 - `../excwatch.c` + `fix273z-wtest.sh` (img fix273za): catch the extension's SIGILL in place (task_for_pid +
   task_set_exception_ports on any process whose path contains `.appex/Contents/MacOS/Wallpaper`). Handed to the
   other session to run.
+- b273za (fix273x): dead end. No wallpaper SIGILLs, but only because the extensions never launch: ExtensionKit
+  discovery refuses each one ("Extension is not entitled to run in the App Sandbox"). The sandbox was already a no-op
+  (fix273m patches libsystem_secinit/libsystem_sandbox in the cache), so app-sandbox was never the extensions' trap.
+- `fix273xb-apply.sh` (b273zb): undo fix273x (`X.sandboxed` back), then the other session's fix273za excwatch probe
+  (`../excwatch.c`), which catches the extensions' SIGILL in place: rip, cache slide, bytes, backtrace.
