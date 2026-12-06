@@ -160,3 +160,9 @@ left alone.
   still loses its WindowManager connection (WMClientWindowManager "Connection interrupted"), so WindowManager is next.
   (The VM has no `xxd`, so fix273y's before/after check printed nothing; the cache size is right, 920780800. The
   script uses `od` now.)
+- b273ze (fix273wa, rebuild session's excwatch on WindowManager): the recompiled WindowManager faults in SkyLight
+  `display_get_timing_common+0x53` (0x7ff805bf8981, `movupd %xmm0,(%rbx)` with rbx=0), called through
+  `SLSDisplayGetTiming+0x10`. That function returns a >=0x40 byte struct by value: x86_64 passes the result buffer in
+  rdi, arm64 in x8. The aot call bridge doesn't move x8 to rdi for this import, so the result pointer is NULL.
+  aot-side sret bug (callers in the binary at 0x101bc8c06 / 0x101bc20f3, i.e. rip - load 0x100a65000 + 0x100000000);
+  likely the same for every struct-returning SkyLight/CoreGraphics import the recompiled binaries call.
