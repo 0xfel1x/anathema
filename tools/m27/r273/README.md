@@ -184,3 +184,14 @@ left alone.
   object) <- `swift_cvw_initWithCopy+0xbb` <- recompiled `_U_1001c879c+0x86` <- runtime <- `_U_1001b8398` <-
   `_U_1001b71ec+0x2ab0` <- ... <- `_U_1001c8760` <- `swift::runJobInEstablishedExecutorContext`. A value-witness copy
   of a garbage existential/object: aot Swift async ABI side (arm pcs are the `_U_` names), not a root fix.
+- WallpaperAgent SIGSEGV root cause (diagnosis agent, reproduced): the WallpaperAgent on the root was a stale build
+  (aot38r payload, Dec 6 03:29, frames resolve there, not against work/all). It predates the `SWIFT_BOOL` /
+  `Kind::RetExt` bridge (uncommitted in the m27-aot tree, `src/bridge.rs` ~251-311): x86 `swift_dynamicCast` sets
+  only `al`, the arm caller (`for case let url as URL in enumerator`) does `eor w1, w0, #1` and passes w1 as
+  `storeEnumTagSinglePayload`'s whichCase, so garbage upper bits become an enum tag; x86 stores empty case i as 2*i,
+  hence the "object" 2*(0x0AABCD00-1) = 0x155799fe that `swift_cvw_initWithCopy` retains. Every aot payload under
+  ~/aiyansclaude-work/m27 built before ~10:00 Dec 6 is stale the same way.
+- fix273wd (b273zh, qb273c.sh): the fresh work/sret builds (sret + RetExt) of WallpaperAgent + its 2 appexes,
+  SystemUIServer and Finder, plus the WallpaperAgent excwatch probe. Note these builds keep app-sandbox in
+  WallpaperAgent's entitlements (fix273k had stripped it from the old one); the fix273m/fix273y cache patches should
+  cover that now.
