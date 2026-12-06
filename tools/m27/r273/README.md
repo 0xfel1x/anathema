@@ -53,3 +53,13 @@ left alone.
 - `fix273g-apply.sh` also moves MiniLauncherPlugin aside (it sets MiniBuddyLaunch during UAU) and writes false again.
   b273g: "MiniBuddyLaunch pref is NOT set", ControlCenter, SystemUIServer and Finder up. Off now: CalendarMigration,
   MiniLauncherPlugin, ScreenTimeUAU (34 of 37 plugins run).
+- `fix273h-apply.sh` (made with the aot session's `aot/make_swap.py`, plus a `mkdir /usr/local/aot`): swaps in the
+  27.3 recompiled 27 Dock, Finder, SystemUIServer and WallpaperAgent (+ its 2 appexes) from `aot/work/all`; stand-ins
+  kept as `*.tahoe-standin`. b273h: the recompiled Dock, Finder and SystemUIServer run, and Dock now gets and commits
+  kSLSCoordinatedLoginNotification (never happened on 27.2.1). Screen still black: com.apple.wallpaper.agent
+  crash-loops with SIGILL (34 exits).
+- The SIGILL comes before the aot runtime's constructors (M27AOT_LOADONLY also gives rc=132, nothing reaches
+  `/tmp/m27aot.log`, checked with the read-only `fix273r-apply.sh`), so it is dyld or a library initializer. All 62
+  of its dylibs are in the 27.3 x86 cache. 27.2.1's aot38 failed the same way (LOAD FAIL rc=132).
+- b273i (`fix273i-wtest.sh`, one-shot LaunchDaemon `m27.wtest.plist`): DYLD_PRINT_* gives no output at all.
+- b273j (`fix273j-wtest.sh`): dlopen each of the 62 libraries in its own perl process to find the one that traps.
