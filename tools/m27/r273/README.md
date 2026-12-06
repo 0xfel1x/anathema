@@ -82,3 +82,10 @@ left alone.
   (UserNotificationCenter; the raw diag disk). WallpaperAgent gets past init, then keeps relaunching
   `com.apple.wallpaper.extension.aerials` (6 exits). Dock's only window is still 0x0, Menubar off.
 - b273p (`fix273p-wtest.sh`): aerials exit reason, the wallpaper subsystem log, crash reports, the wallpaper store.
+- b273p: WallpaperAgent launches every wallpaper extension (aerials, dynamic, image, macintosh, sonoma, sequoia, legacy;
+  27's own x86 slices) and each one dies with SIGILL right after "initializing domain XPCService". An XPC service
+  can't be run by hand ("An XPC Service cannot be run directly"), so exccatch can't spawn them directly.
+- b273q (`../exccatch.c`): the user tccd traps at its own `ud2` after `_os_crash("failed to get base directory.")`:
+  `[[self directoryManager] baseDirectory]` is nil for a non-system tccd (TCCDDirectoryManager gets its path from the
+  container manager). The user containermanagerd exits 0 after ~250 ms, 66-84 times per boot (b273h/m/q).
+- b273s (`fix273s-wtest.sh`): containermanagerd's log.
