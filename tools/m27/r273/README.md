@@ -92,3 +92,8 @@ left alone.
 - b273s: the user containermanagerd fails "creating working directories" with EACCES (`~/Library/Containers` missing),
   then "EXITING AFTER REPLYING ... error=91 (DURING_STARTUP)": every client (the user tccd's base dir included) gets an
   error. `fix273t-apply.sh` logs who owns the home, chowns it to 501:20 and pre-creates the container roots.
+- b273t: before the fix only `~/Library` and `~/Library/Preferences` were root-owned (made by fix273g's `defaults`
+  run as root). After: containermanagerd no longer loops, the Keychain dialog is gone. Still: user tccd 30 exits,
+  no wallpaper, and the recompiled Finder now loops (54) on an uncaught
+  `-[__NSCFConstantString nodeIs:error:]: unrecognized selector` (aot-side binding bug, it gets further now).
+- b273u (`fix273u-wtest.sh`): tccd under exccatch + wallpaper/tccd/containermanagerd error log.
