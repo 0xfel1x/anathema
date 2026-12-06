@@ -16,3 +16,16 @@ extracted x86 caches. The SkyLight sites were re-found by hand: 27.3 decodes the
 All are in the main file `System/Library/dyld/dyld_shared_cache_x86_64`. The patched copy is
 `~/aiyansclaude-work/m27/cache273/` and its 4 KiB re-signature is in `fixpay273/`. Not verified in a boot yet:
 whether 27.3's x86 CoreDisplay still writes the older display-state format (if it does not, drop fix43/45).
+
+## Sandbox no-op (fix273m, 2026-12-06)
+
+The VM kernel has no Sandbox MAC policy, so sandbox setup fails and the callers trap (SIGILL before main). Found with
+`dscaddr.py` (vmaddr -> subcache file + offset from the mapping tables).
+
+| file | offset | vmaddr | what | old -> new |
+|---|---|---|---|---|
+| .06 | 545962601 | 0x7ffe208aba69 | libsystem_secinit `_libsecinit_initializer`: skip the AppSandbox block | 741c -> eb1c |
+| main | 355387396 | 0x7ff8152ec804 | libsystem_sandbox `sandbox_init_with_parameters` (sandbox_init jumps here) | 554889e5 -> 31c0c390 |
+| main | 355398258 | 0x7ff8152ef272 | libsystem_sandbox `sandbox_apply_bytecode` | 554889e5 -> 31c0c390 |
+
+Re-signed: main .sig 7143424 bytes at 913637376, .06 .sig 8912896 bytes at 1139245056 (4 KiB pages).

@@ -70,3 +70,8 @@ left alone.
   remove a dotted key, so it's done with plistlib). b273k: WallpaperAgent stays up (no SIGILL exits), Dock, Finder,
   SystemUIServer up, but still black: no WallpaperAgent window, Dock's only window is 0x0, Menubar window off.
 - b273l (`fix273l-wtest.sh`): sample of WallpaperAgent after 75 s, its log, and the aot runtime log.
+- b273l (sample): WallpaperAgent blocks in `-[NSApplication init]` -> `TCCAccessLaunchDisclosurePromptIfNeeded`, a sync
+  xpc to the user tccd, which crash-loops with SIGILL (it calls sandbox_init itself; "FAIL: sandbox_init" path).
+- `fix273m-apply.sh`: sandbox no-op cache patches (table in `../cache273.md`). b273m: photolibraryd now stays up,
+  but the user tccd still dies with SIGILL, so it has another trap; WallpaperAgent still blocked on it.
+- b273n (`fix273n-wtest.sh`): the user tccd's log, a run by hand, its crash report.

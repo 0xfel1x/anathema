@@ -11,7 +11,15 @@ usage: trip-xkernel.py xkernel xkernel.trip
 import struct, sys
 src, dst = sys.argv[1], sys.argv[2]
 d = bytearray(open(src, 'rb').read())
-BASE = 16707584  # file offset of __HIB __text (vm 0xffffff8000100000)
+def hib_fileoff(d):   # file offset of __HIB (vm 0xffffff8000100000): 0xfef000 in 27.2.1, 0xff3000 in 27.3
+    off = 32
+    for _ in range(struct.unpack_from('<I', d, 16)[0]):
+        cmd, sz = struct.unpack_from('<II', d, off)
+        if cmd == 0x19 and d[off + 8:off + 24].rstrip(b'\0') == b'__HIB':
+            return struct.unpack_from('<Q', d, off + 40)[0]
+        off += sz
+    raise SystemExit('no __HIB segment')
+BASE = hib_fileoff(d)
 off = lambda va: BASE + (va - 0x100000)
 site, cave, table0 = 0x1027f0, 0x104600, 0x10b000
 assert d[off(site):off(site) + 16].hex() == '488d0509880000ff2090909090909090', 'unexpected bytes at site'

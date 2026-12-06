@@ -18,7 +18,9 @@ class R:
 LOG = sys.argv[1]
 while b'm27diag: up' not in open(LOG, 'rb').read(): time.sleep(2)
 r = R(); print('stop', r.send('?'))
-SITES = {0xffffff80007d6042: 'after load_machfile (nonzero)', 0xffffff80007d6f91: 'fat: bad arch table', 0xffffff80007d70b4: 'fat: grade fail', 0xffffff80007de7d7: 'activate: too many encapsulations'}
+# the four `mov $0x55 (EBADARCH)` exits of exec_mach_imgact / exec_activate_image, macOS 27.3 addresses
+# (27.2.1: 0x7d6042, 0x7d6f91, 0x7d70b4, 0x7de7d7)
+SITES = {0xffffff80007dd232: 'after load_machfile (nonzero)', 0xffffff80007de1a1: 'fat: bad arch table', 0xffffff80007de2c4: 'fat: grade fail', 0xffffff80007e58d7: 'activate: too many encapsulations'}
 for a in SITES: print(hex(a), r.send('Z1,%x,1' % a))
 sys.stdout.flush()
 def mem(a, n):

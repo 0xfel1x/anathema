@@ -1,5 +1,89 @@
 # macOS 27 userspace on the 27 kernel: handoff
 
+## 2026-12-06: loader kernel patches ported to the 27.3 kernel (26C5056a)
+
+Every fixed kernel address in the loader was for 27.2.1 (26B131). 27.3 grew `__TEXT` by 0xb000 and moved most code
+and data, but the functions themselves are nearly the same (each patch site sits at the same offset inside the
+same function, bytes identical except rip-relative and call fields). Ported by symbol + offset from the two KDK
+kernels, then every site was checked by symbolized disassembly:
+
+- `patches.rs`: all 52 patches apply on the 27.3 kernel (they all applied on 27.2.1 too), all PA constants, the
+  `gIOPlatformUUIDAndSerialDone` byte in `main.rs` (0x10536e0) and `AMFI_GLOBAL_PA` (0x1180828).
+- **The caves moved.** Nothing at 0xc42700-0xc43000 or 0xb2dc00 is padding in 27.3 any more (real code and data
+  live there; loading the old stubs there would corrupt the kernel). The tail padding page moved up by 0xb000:
+  early vm stub 0xc4d700, pv repair code 0xc4d800, AMFI constraint-match cave 0xc4d900, xcp 0xc4da00, amd cave
+  0xc4dc00, xcp2 0xc4dc40 (free run 0xc4d19a-0xc4e000). The marker caves (old 0xb2d800-0xb2dc6c) sit in the same
+  zero gaps between the `dis_op*` tables, now 0xb366e0-0xb36b4c. All checked zero in the 27.3 kernel.
+- `xcp.bin`, `xcp2.bin`, `xcp3.bin` rebuilt with `tools/mkxcp.sh` from the ported `commpage_*.c` / `loadkexts.c`
+  (the old source rebuilds byte for byte into the 27.2.1 stick copies; the committed xcp3.bin was an older 405 byte
+  build, the new one is the full 1103 byte one with the sandbox stand-in).
+- `tools/m27/debian/xmark-port.py OLD NEW IN OUT --drop 102550` moves an xmark.bin by symbol (sites, expected bytes,
+  caves, the call copies and jumps back); `xmark-add-amficm.py` has the 27.3 numbers. `xmark-273.bin` is the 27.2.1
+  stick blob run through both: 33 marker entries (the __HIB #GP one stays dropped) plus the AMFI cave = 34. Put it on
+  a 27.3 stick as `/anathema/xmark.bin`. Do not leave a 27.2.1 xmark.bin on a 27.3 stick: every site but one fails the
+  byte check and is skipped (so no AMFI cave and no libxpc fix), and the one that still matches is the __HIB #GP
+  trampoline at 0x102550, whose cave would have been written over live kernel data at 0xb2dc00 (checked). The loader
+  now also refuses to write a marker cave that is not all zero (`xmark: skipped site ... cave ... is not empty`), so
+  that entry is skipped instead of corrupting the kernel. Run in QEMU with the stale 27.2.1 blob on the 27.3 stick:
+  all 34 entries are skipped (33 "bytes differ", 0x102550 "cave 0xb2dc00 is not empty") and the kernel still boots
+  to "Still waiting for root device". Before, any skipped marker site powered the VM off right after "loadkexts hook
+  installed": the log line used `alloc::format!`, and allocating after ExitBootServices panics (uefi's panic handler
+  then shuts down). The two skip lines now print through `com1_hex`, which does not allocate.
+- Struct layouts were checked where the stubs depend on them: `vmmap_sealed` is still at bit 0x5d5 of struct vm_map
+  (`m[0xba]`, read by vm_fault as `0xb8(map) & 0x600000`), mac_policy_conf/ops (`+0x3a8` syscall) and sysctl_oid
+  are unchanged, and the callee signatures the stubs use are unchanged. Other vm_map fields below 0xb4 moved by +8.
+- Also moved: `tools/xrun*.sh` and `crates/anathema-test/src/qemu.rs` read `debug_buf_base/ptr` (now
+  0xffffff8000e9ab48/50). `debian/trip-xkernel.py` now reads the `__HIB` file offset from the kernel (it was
+  hardcoded to the 27.2.1 one, 0xff3000 in 27.3). `tools/m27/kmap.py OLD NEW ADDR... [--bytes N]` maps any other
+  address by symbol and offset and says when the mapping is not safe (static functions without a symbol, data
+  addresses); mapping blindly gave the wrong cpuid family address and a wrong spot for the posix_spawn site.
+- `debian/ebx.py` and `debian/lmstep.py` (gdb breakpoints in load_machfile and the exec EBADARCH exits) are ported
+  too. The exec sites are in unnamed static functions (`kmap.py` flags them), so they were found by matching the
+  instruction bytes around them in both kernels (each pattern matches exactly once) and the bytes at the new
+  addresses are identical to the old ones.
+- `tools/m27/kwin.py OLD NEW --patches OLD_patches.rs NEW_patches.rs` compares the code around every patch site in the
+  two kernels (40 instructions each way, rip displacements and branch targets blanked): 48 of 52 are identical, the
+  rest are two assert line numbers far from the site, padding after a function, and the mach header. The helper
+  functions the stubs call (`mac_policy_register`, `sysctl_register_oid`, `sysctl_handle_string`, `vm_map_exec`,
+  `mac_policy_unregister`) have identical bodies in both kernels, so the struct offsets the stubs write
+  (mac_policy_conf, sysctl_oid) did not move.
+- **Booted in QEMU (macOS host, TCG): the ported loader and the 27.3 kernel get to "Still waiting for root device".**
+  `tools/m27/mkesp_mac.sh OUT.img BOOTX64.EFI KERNEL XKC XCP XCP2 XCP3 XMARK [XARGS]` builds the stick image with
+  hdiutil, `WAIT=150 tools/xrun_esp.sh OUT.img` boots it (q35, Haswell, 1 cpu, 2 GB, no root disk). Inputs: the loader
+  built for x86_64-unknown-uefi from this tree, the KDK 27.3 `kernel` as xkernel, `kdk/xkc_273p.bin` as xkc.bin,
+  the xcp*.bin assets and `xmark-273.bin` as xmark.bin. The loader log shows every stub installed (kext block, tsc
+  ratio, both commpage map stubs, commpage enter + fixed locator hooks, loadkexts hook, 34 early markers) and 23
+  "patched" lines, no "skipped", "differ" or "not installed". The kernel prints its 27.3 banner, starts the kexts
+  (apfs, the fs compression kexts, IOSurface, AnathemaAccel, which attaches to IONDRVFramebuffer) and waits for a
+  root. With `QCPU=EPYC-Rome` and `anxcsrint=1` in xargs.txt the AMD and csr internal sets apply too ("amd cpuid
+  spoofed to haswell", every `amd_vanilla` patch) and it gets to the same place. The one skip there,
+  "cpuid_set_cpufamily: force PENRYN", is expected: the spoof has already rewritten that site (same as on 27.2.1).
+  The ported `debug_buf` addresses work: a panic read them back.
+  Not covered: a root disk, userland, real hardware.
+  Booting with an empty xkc.bin panics in `generatePlatformUUID` (null deref at `g_crypto_funcs`+0x28, nothing has
+  started corecrypto yet): the patch that calls it before IOKit matching needs a kext collection that has corecrypto.
+  The 27.3 stick files are staged in `~/aiyansclaude-work/r273-stick/` (BOOTX64.EFI, xkernel, xkc.bin, xcp*.bin,
+  xmark.bin). `xklog.bin` is not read by this loader, nothing needs it.
+- `crates/anathema-xboot/tests/patches_vs_kernel.rs` runs the patch tables the way the loader does (loader order,
+  csr internal after the AMFI stand-in, AMD set, no-kext set), checks the hook sites and the stub and marker caves
+  against a kernel: `ANATHEMA_KERNEL=<kdk kernel> ANATHEMA_XMARK=tools/m27/debian/xmark-273.bin cargo test -p
+  anathema-xboot --test patches_vs_kernel`. Without the variables it skips, so plain `cargo test` stays offline.
+  It passes on 27.3 and fails on 27.2.1 (the tables are 27.3's now). Start a kernel bump by running it.
+- **The setup tool's pin moved to 27.3.** `crates/anathema-media/src/kdk/pin.rs`: `KDK_27` is 26C5056a (dortania
+  release, 1_258_924_518 bytes, the url answers 200 with that length, sha256 4eabf294... from the local dmg) and the
+  pinned kernel is the 27.3 one (sha256 1ca826ab..., UUID 25A80498-96C2-3F44-993F-060B5B3734D6). Before, setup would
+  have built a 27.2.1 stick that the 27.3 patch tables skip entirely. The tests that assert the pin follow it, and
+  `kexts_xcp3_starts_are_linked` now expects lifs too: the committed xcp3.bin was a stale 405 byte build, the
+  rebuilt one (from `tools/loadkexts.c`, which loads lifs) is 1103 bytes. Checked end to end: setup's own
+  `prepare_with` run on the local KDKs (kernel sha + UUID verified, 69 kexts linked, 3 unresolved AMFI symbols as
+  the stand-in expects) gives a 21147608 byte xkernel and a 9822272 byte xkc.bin, and a stick of just those, the
+  loader and xcp1-3 (no xmark) boots in QEMU to "Still waiting for root device" with every hook installed.
+- Not ported: `debian/fbtrace*.py` (kext block addresses, not kernel), and the historical diag scripts
+  (`diagboot*.sh`, `q171.sh`, `gdbtrace.py`, `fix94-apply.sh`: dblmap+0xa2dc00 and the 0xc42900 cave are 27.2.1 boot
+  history, nothing to run on 27.3). Nothing was booted: this is static
+  verification only (52 of 52 loader patches apply in a byte level simulation of the loader on the 27.3 kernel,
+  caves and hook sites checked, xmark and xcp stubs disassembled and compared symbol by symbol).
+
 ## 2026-12-05: after login, and the user #GP hang (read this first)
 
 Login works with autologin (fix89, kcpassword; test password not committed). launchd, loginwindow, logind,

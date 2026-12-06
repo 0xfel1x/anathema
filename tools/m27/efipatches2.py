@@ -9,10 +9,11 @@ def rd(p,ln):
     r=p-base
     for va,vs,ra,rs in secs:
         if va<=r<va+max(vs,rs): o=ra+r-va; return d[o:o+ln]
-# find the struct holding a known patch: va 0xffffff80003e80ee
-key=struct.pack('<Q',0xffffff80003e80ee)
+# find the struct holding a known patch: va 0xffffff80003ea5fe (27.3; it was 0xffffff80003e80ee in 27.2.1),
+# or pass another va as the third argument
+key=struct.pack('<Q',int(sys.argv[3],16) if len(sys.argv)>3 else 0xffffff80003ea5fe)
 i=d.find(key); print('va at file off',hex(i))
-for k in range(-6,7):
+for k in range(-6,7) if i>=0 else ():
     q=struct.unpack_from('<Q',d,i+8*k)[0]; print(k,hex(q))
 seen=[]
 for o in range(0,len(d)-56,8):

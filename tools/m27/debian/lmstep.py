@@ -25,7 +25,8 @@ def mem(a, n):
     m = r.send('m%x,%x' % (a, n))
     return None if m.startswith('E') or not m else bytes.fromhex(m)
 NTH = 3
-ENTRY, RET, FAILSITE = 0xffffff8000880ca0, 0xffffff80007d6033, 0xffffff80007d6042
+# macOS 27.3 addresses (27.2.1: 0x880ca0, 0x7d6033, 0x7d6042, load_segment 0x8826a0-0x882c20)
+ENTRY, RET, FAILSITE = 0xffffff80008884d0, 0xffffff80007dd223, 0xffffff80007dd232
 def pathat(base, offs):
     for k in offs:
         m = mem(base + k, 8)
@@ -59,7 +60,7 @@ while True:
     print('target exec', v, 'after', seen); sys.stdout.flush()
     r.send('z1,%x,1' % ENTRY)
     f = open(OUT, 'w'); n = 0
-    LO, HI = 0xffffff80008826a0, 0xffffff8000882c20   # load_segment
+    LO, HI = 0xffffff8000889ed0, 0xffffff800088a450   # load_segment
     # run to the 3rd load_segment call of this exec, then trace it; also log the segment command it gets
     for i in range(NTH):
         r.send('Z1,%x,1' % LO); r.send('c'); r.send('z1,%x,1' % LO)
