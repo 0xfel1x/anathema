@@ -119,3 +119,9 @@ left alone.
 - b273x was not a real try-3 run: I copied the kernel to the stick's root (`::/xkernel`) and the loader reads
   `::/anathema/xkernel`, so it booted try 2 again (same results: status 0x1, NOTCS 24, BASEDIR 9). b273y has the
   kernel in the right place (sha1 8492fba9...).
+- b273y (try 3 for real): `cs.pl` shows every process with flags 0x20000001 (CS_SIGNED | CS_VALID), identity works.
+  The user session draws 27's own "disk not readable" dialogs (the raw diag disk), but the screen is still black:
+  aerials still relaunches 6 times, the recompiled Finder still loops on `nodeIs:error:` (19 runs, aot side). The probe
+  hung right after `cs.pl` (no `wt === done`, no tccd or log lines), so b273y says nothing about tccd/containermanagerd.
+- `fix273w-wtest.sh` / `fix273w-apply.sh` (b273z): the same log probe without the exccatch tccd step, every step under
+  a perl alarm, plus the aerials launchctl exit reason and crash reports.
