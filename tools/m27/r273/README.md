@@ -109,3 +109,10 @@ left alone.
   process has csflags 0x1 (CS_VALID) and IDENTITY fails with ENOENT. The four CS_VALID gates I nopped were the wrong ones.
 - `../kpatch_csvalid.py` now patches the real gate: in csops_internal IDENTITY/TEAMID need a blob AND CS_SIGNED
   (0x20000000), which nothing sets without AMFI. `andl $0x20000000; je ENOENT` -> nop6 at 0xffffff80007fdd16. b273w.
+- b273w: IDENTITY works for every process ('com.apple.WindowServer', 'com.apple.dock', 'com.apple.containermanagerd'),
+  "no signing identifier" is gone (0). But containermanagerd still answers NOT_CODESIGNED (20) and the user tccd still
+  hits "failed to get base directory" (8, same `ud2`). Status still says 0x1, so the check is on CS_SIGNED in the
+  status flags (or on one of the other ops behind the same gate).
+- kpatch try 3 (`../kpatch_csvalid.py`, b273x): the status op ORs in CS_SIGNED (the `jne` over the enforcement check
+  becomes `jmp`, its `orl $0x1000` becomes `orl $0x20000000`), and the CS_SIGNED gates of three more ops are nopped
+  (0x...7fe192 amfi query, 0x...7fe2f4 DER entitlements, 0x...7fe5c7 field 0xe0).
