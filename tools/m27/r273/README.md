@@ -75,3 +75,10 @@ left alone.
 - `fix273m-apply.sh`: sandbox no-op cache patches (table in `../cache273.md`). b273m: photolibraryd now stays up,
   but the user tccd still dies with SIGILL, so it has another trap; WallpaperAgent still blocked on it.
 - b273n (`fix273n-wtest.sh`): the user tccd's log, a run by hand, its crash report.
+- b273n: run by hand, the user tccd still dies with SIGILL (rc=132) before printing anything, so it isn't
+  the sandbox. Not root-caused yet.
+- `fix273o-apply.sh`: `TCCAccessLaunchDisclosurePromptIfNeeded` -> ret (table in `../cache273.md`). b273o: the first
+  real 27 UI on screen: a Keychain dialog (SecurityAgent) and "The disk you attached was not readable" alerts
+  (UserNotificationCenter; the raw diag disk). WallpaperAgent gets past init, then keeps relaunching
+  `com.apple.wallpaper.extension.aerials` (6 exits). Dock's only window is still 0x0, Menubar off.
+- b273p (`fix273p-wtest.sh`): aerials exit reason, the wallpaper subsystem log, crash reports, the wallpaper store.

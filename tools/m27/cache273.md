@@ -29,3 +29,11 @@ The VM kernel has no Sandbox MAC policy, so sandbox setup fails and the callers 
 | main | 355398258 | 0x7ff8152ef272 | libsystem_sandbox `sandbox_apply_bytecode` | 554889e5 -> 31c0c390 |
 
 Re-signed: main .sig 7143424 bytes at 913637376, .06 .sig 8912896 bytes at 1139245056 (4 KiB pages).
+
+## TCC launch disclosure (fix273o)
+
+| file | offset | vmaddr | what | old -> new |
+|---|---|---|---|---|
+| main | 239446580 | 0x7ff80e45aa34 | TCC `TCCAccessLaunchDisclosurePromptIfNeeded` (void): sync xpc to the user tccd from `-[NSApplication init]` | 55 -> c3 |
+
+Main re-signed again on top of fix273m (same .sig size and offset).
