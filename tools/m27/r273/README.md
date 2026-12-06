@@ -116,3 +116,6 @@ left alone.
 - kpatch try 3 (`../kpatch_csvalid.py`, b273x): the status op ORs in CS_SIGNED (the `jne` over the enforcement check
   becomes `jmp`, its `orl $0x1000` becomes `orl $0x20000000`), and the CS_SIGNED gates of three more ops are nopped
   (0x...7fe192 amfi query, 0x...7fe2f4 DER entitlements, 0x...7fe5c7 field 0xe0).
+- b273x was not a real try-3 run: I copied the kernel to the stick's root (`::/xkernel`) and the loader reads
+  `::/anathema/xkernel`, so it booted try 2 again (same results: status 0x1, NOTCS 24, BASEDIR 9). b273y has the
+  kernel in the right place (sha1 8492fba9...).
