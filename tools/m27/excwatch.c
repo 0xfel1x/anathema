@@ -48,6 +48,13 @@ static void report(task_t t, thread_t th, exception_type_t exc, mach_exception_d
     printf("\n");
     if (thread_get_state(th, x86_THREAD_STATE64, (thread_state_t)&st, &sc) != KERN_SUCCESS) { printf("exccatch: no state\n"); return; }
     uint64_t slide = cache_slide(t);
+    {   // load address of the main executable (first image dyld lists), for crashes outside the shared cache
+        struct task_dyld_info di; mach_msg_type_number_t c = TASK_DYLD_INFO_COUNT;
+        struct dyld_all_image_infos ai; struct dyld_image_info ii;
+        if (task_info(t, TASK_DYLD_INFO, (task_info_t)&di, &c) == KERN_SUCCESS && rd(t, di.all_image_info_addr, &ai, sizeof ai)
+            && ai.infoArrayCount && ai.infoArray && rd(t, (uint64_t)ai.infoArray, &ii, sizeof ii))
+            printf("exccatch: main image at %#llx (rip - this + 0x100000000 = address in the binary)\n", (unsigned long long)ii.imageLoadAddress);
+    }
     printf("exccatch: rip %#llx unslid %#llx slide %#llx rsp %#llx rbp %#llx\n", st.__rip, st.__rip - slide, slide, st.__rsp, st.__rbp);
     printf("exccatch: rax %#llx rbx %#llx rcx %#llx rdx %#llx rdi %#llx rsi %#llx\n", st.__rax, st.__rbx, st.__rcx, st.__rdx, st.__rdi, st.__rsi);
     unsigned char b[16];
