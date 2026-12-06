@@ -125,3 +125,10 @@ left alone.
   hung right after `cs.pl` (no `wt === done`, no tccd or log lines), so b273y says nothing about tccd/containermanagerd.
 - `fix273w-wtest.sh` / `fix273w-apply.sh` (b273z): the same log probe without the exccatch tccd step, every step under
   a perl alarm, plus the aerials launchctl exit reason and crash reports.
+- b273z (fix273w probe, finished this time): the user tccd stays up (the base-dir `ud2` is gone), so CS_SIGNED in the
+  status fixed containers/TCC. What's left in its log is noise about dead pids. Every wallpaper extension (aerials,
+  gradient, dynamic, image, macintosh, sonoma, sequoia, legacy) still dies with SIGILL a second after launch;
+  aerials `restoreSelectedChoices` 4099 follows from that. All 11 sandboxed wallpaper appexes carry
+  `com.apple.security.app-sandbox`, the libsystem_secinit trap fix273k removed from WallpaperAgent.
+- `fix273x-apply.sh` (b273za): those 11 extensions, thinned to x86_64 from the host's 27.3 and re-signed by
+  `strip_sandbox.sh`; originals kept as `X.sandboxed`.
