@@ -41,7 +41,10 @@ Known issues:
 - **An Apple Silicon Mac on macOS 27.3 (26C5056a) exactly**, with Rosetta, Xcode, Homebrew `openssl@3`, python3,
   zstd, and Rust >= 1.88 from rustup with the `x86_64-unknown-uefi` target. The 27.3 system is built from this
   Mac's own system.
-- **A Linux box with QEMU/KVM**, about 70 GB free, for the install step.
+- **A Linux box with QEMU/KVM** you can reach over ssh, about 70 GB free, for the install step. It needs
+  qemu-system-x86_64, OVMF, socat, pnmtopng and zstd. Tell the pipeline where it is with `DEB` (ssh host),
+  `DEBDIR` (its work dir) and `DEBM27` (where the install helper lives). The defaults are the maintainer's own box,
+  so you must set these.
 - **Apple's installers**, fetched by `fetch_apple.py` from Apple's own servers. It shows you Apple's license and
   downloads only after you type `AGREE`. Note: 27.3 is a beta, so its license is Apple's pre-release seed agreement
   (confidential beta software). Read it.
@@ -55,6 +58,13 @@ ready-made image.
 
 ## How
 
+0. One-time setup. Put the KDKs under `$WORK/kdk/k_<build>/kdk_files`. Build the install helper from your own Tahoe
+   26.7.3 (25G342) installer: `pipeline/mk_helper_mac.sh ws_inst.img` on the Mac (it applies the anathema edits
+   that `pipeline/debian/mk_helper.sh` can't, since Linux has no APFS writer), then copy `ws_inst.img` into
+   `$DEBM27` on the QEMU box. It also needs `stick_inst.img`, the boot stick for that helper (Anathema's loader with
+   the Tahoe 25G342 kernel). **There is no script for it in the repo yet**, so right now only machines that already
+   have one can run step 80. That is the next fix. `pipeline/README.md` has the details and the full list of
+   settings.
 1. `tools/m27/r273/pipeline/run.sh` builds the target and its boot files (steps 00-90, several hours). At the end
    it prints the account name and password it generated for you. They are also in `$WORK/credentials`.
 2. `usb/build_stick.sh` turns the target into the stick image. It runs the fix-usb pass in a QEMU VM, then
