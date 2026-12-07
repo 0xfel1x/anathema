@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 pub const DEFAULT_ARGS: &str =
     "-v serial=3 debug=0x14e cpus=1 kt_fixed_zones=200 kt_var_heaps=6";
-pub const AMFI_GLOBAL_PA: u64 = 0x117_d1d8;
+pub const AMFI_GLOBAL_PA: u64 = 0x118_0828;
 
 pub fn align_up(v: u64, a: u64) -> u64 {
     (v + a - 1) & !(a - 1)

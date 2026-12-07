@@ -275,13 +275,13 @@ fn relocates_stub_blobs_amd_cpuid_cave_and_markers() {
     let mut site = [0x80u8, 0x3d, 0, 0, 0, 0, 0x06];
     let mut cave = [0u8; 26];
     assert!(build_amd_cpuid_spoof_cave(
-        &mut site, &mut cave, 0xc4_2c00, 0x3e_58a5, 0x3e_58ae, 0x10b_e14c, 0x10b_e14d, 0x10b_e150,
+        &mut site, &mut cave, 0xc4_dc00, 0x3e_7db5, 0x3e_7dbe, 0x10b_f14c, 0x10b_f14d, 0x10b_f150,
     ));
     assert_eq!(site[0], 0xe9);
     assert_eq!(site[5..7], [0x90, 0x90]);
     assert_eq!(
         i32::from_le_bytes(site[1..5].try_into().unwrap()),
-        (0xc4_2c00i64 - (0x3e_58a5i64 + 5)) as i32
+        (0xc4_dc00i64 - (0x3e_7db5i64 + 5)) as i32
     );
     assert_eq!((cave[0], cave[1], cave[6]), (0xc6, 0x05, 0x06));
     assert_eq!((cave[7], cave[8], cave[13]), (0xc6, 0x05, 0x3c));
@@ -289,7 +289,7 @@ fn relocates_stub_blobs_amd_cpuid_cave_and_markers() {
     assert_eq!(cave[21], 0xe9);
     assert_eq!(
         i32::from_le_bytes(cave[22..26].try_into().unwrap()),
-        (0x3e_58aei64 - (0xc4_2c00i64 + 26)) as i32
+        (0x3e_7dbei64 - (0xc4_dc00i64 + 26)) as i32
     );
 
     // Early marker cave relocations

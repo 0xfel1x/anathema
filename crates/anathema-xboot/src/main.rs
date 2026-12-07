@@ -295,7 +295,21 @@ mod uefi_app {
             let sp = core::slice::from_raw_parts_mut(site as *mut u8, slen.max(5));
             let cmp_len = slen.min(8);
             if sp[..cmp_len] != expect[..cmp_len] {
-                com1(&alloc::format!("xmark: skipped site {:#x} (bytes differ)\n", site));
+                com1("xmark: skipped site ");
+                com1_hex(site);
+                com1(" (bytes differ)\n");
+                continue;
+            }
+            // a cave must be empty padding: a blob built for another kernel (a 27.2.1 xmark.bin on a 27.3 stick) can
+            // have its site bytes match by chance while its cave now sits on real code or data, or on a stub the
+            // loader installed itself (boot186/187)
+            let room = core::slice::from_raw_parts(cave as *const u8, buf.len());
+            if room.iter().any(|&b| b != 0) {
+                com1("xmark: skipped site ");
+                com1_hex(site);
+                com1(" (cave ");
+                com1_hex(cave);
+                com1(" is not empty)\n");
                 continue;
             }
             core::ptr::copy_nonoverlapping(buf.as_ptr(), cave as *mut u8, buf.len());
@@ -387,6 +401,19 @@ mod uefi_app {
                 com1_byte(b'\r');
             }
             com1_byte(b);
+        }
+    }
+
+    // a hex number with no allocation: boot services are gone by the time the patches are applied
+    fn com1_hex(v: u64) {
+        com1("0x");
+        let mut shown = false;
+        for i in (0..16).rev() {
+            let d = ((v >> (i * 4)) & 0xf) as u8;
+            if d != 0 || shown || i == 0 {
+                shown = true;
+                com1_byte(if d < 10 { b'0' + d } else { b'a' + d - 10 });
+            }
         }
     }
 
@@ -785,7 +812,7 @@ mod uefi_app {
             // gIOPlatformUUIDAndSerialDone: on intel the platform uuid is only published once the nvram
             // driver registers, and the security-extension step waits forever for it. until nvram has
             // runtime services behind it, mark it done so the kernel moves on.
-            *((0x10_526c0u64) as *mut u8) = 1;
+            *((0x10_536e0u64) as *mut u8) = 1;
             if cp_blob.len() >= 0x100 {
                 install_commpage(&cp_blob);
             }

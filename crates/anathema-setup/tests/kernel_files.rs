@@ -125,6 +125,7 @@ fn kexts_xcp3_starts_are_linked() {
             "com.apple.filesystems.tmpfs",
             "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
             "com.apple.AppleFSCompression.AppleFSCompressionTypeDataless",
+            "com.apple.filesystems.lifs",
         ]
     );
     for id in &ids {
@@ -213,7 +214,7 @@ mod review_fixes {
         assert!(need < 2_200_000_000, "{need}");
         // the reviewer's case: 2.4 GB free goes on to the download instead of refusing
         let err = prepare_with(&cache, 2_400_000_000, &mut refusing_fetch(), &mut |_, _| {}, &mut |_| {}).err().unwrap();
-        assert_eq!(err, "fetch called for 26B131");
+        assert_eq!(err, "fetch called for 26C5056a");
     }
 
     #[test]

@@ -1,12 +1,12 @@
 typedef unsigned long u64;
 
-#define LOAD_KEXT 0xffffff80009850f0ul
-#define KPRINTF 0xffffff8000299590ul
-#define MAC_POLICY_REGISTER 0xffffff8000ab9a00ul
+#define LOAD_KEXT 0xffffff800098d110ul
+#define KPRINTF 0xffffff8000299770ul
+#define MAC_POLICY_REGISTER 0xffffff8000ac26e0ul
 #define SBXBASE 0xaabbccddeeff1122ul
-#define SYSCTL_REGISTER_OID 0xffffff800080fb10ul
-#define SYSCTL_HANDLE_STRING 0xffffff8000810370ul
-#define SYSCTL_SECURITY_MAC_CHILDREN 0xffffff8001184f78ul
+#define SYSCTL_REGISTER_OID 0xffffff8000816d40ul
+#define SYSCTL_HANDLE_STRING 0xffffff80008175a0ul
+#define SYSCTL_SECURITY_MAC_CHILDREN 0xffffff80011885c8ul
 
 typedef int (*load_t)(const char *, int, int, unsigned short, unsigned short, void *);
 typedef int (*reg_t)(void *, void *, void *);
@@ -108,5 +108,5 @@ __asm__(
 	"pop %r9\n pop %r8\n pop %rcx\n pop %rdx\n pop %rsi\n pop %rdi\n"
 	"push %rbp\n mov %rsp,%rbp\n push %r15\n"
 	"jmp *1f(%rip)\n"
-	"1: .quad 0xffffff80007e0bc6\n"
+	"1: .quad 0xffffff80007e7cf6\n"
 	".text\n");

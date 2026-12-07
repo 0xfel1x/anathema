@@ -21,7 +21,7 @@ Open blockers:
 
 Working:
 
-* **Own UEFI loader** (`crates/anathema-xboot`) starts the macOS 27.2 Intel kernel (`xnu-13432.41.4`, build 26B131) from a USB stick: memory map, device tree, boot args, patches, and the UEFI framebuffer for on-screen boot text.
+* **Own UEFI loader** (`crates/anathema-xboot`) starts the macOS 27.3 Intel kernel (`xnu-13432.61.2`, build 26C5056a) from a USB stick: memory map, device tree, boot args, patches, and the UEFI framebuffer for on-screen boot text.
 * **Kext collection built by us** (`tools/kcbuild.py` and `crates/anathema-kc`): links Apple's Intel kexts from the Tahoe and macOS 27 KDKs into one block the kernel loads. Storage (AHCI, NVMe, USB mass storage), USB, ACPI, APFS/HFS+, tmpfs and filesystem compression.
 * **Real userspace**: Apple's launchd, syslogd, bash, dyld and the real dyld shared cache run on the kernel. The commpage is mapped by a loader hook, and a stand-in Sandbox policy keeps launchd's service lookups working.
 * **Apple's recovery environment** (the x86_64 BaseSystem, APFS) boots and stays up.

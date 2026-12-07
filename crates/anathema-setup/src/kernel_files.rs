@@ -1,4 +1,4 @@
-//! The kernel files anathema-xboot boots from: `xkernel` (the macOS 27.2.1 x86_64 kernel) and
+//! The kernel files anathema-xboot boots from: `xkernel` (the macOS 27.3 x86_64 kernel) and
 //! `xkc.bin` (the linked kext collection). Both are made on the user's machine from Apple's
 //! Kernel Debug Kits, downloaded from dortania's GitHub releases; nothing Apple-made ships
 //! with setup.
