@@ -2,6 +2,7 @@
 # 70-stick.sh: build the boot stick (a 200 MiB FAT32 ESP image) for the 27.3 target on this Mac.
 #   inputs : KDK 26C5056a + KDK 25G342 ($KDK_DIR), $WORK/target_uuid (written by an earlier step)
 #   outputs: $WORK/stick/{xkernel,xkc.bin,BOOTX64.EFI,xcp*.bin,xmark.bin,xargs.txt,xpatch-amd,stick.img}
+#   env    : M27_NET=1 adds Ethernet to the kext collection (experimental, see step 4)
 # Rerunnable: every product is rebuilt (the loader and AnathemaAccel builds are incremental).
 set -euo pipefail
 . "$(dirname "$0")/config.sh"
@@ -57,6 +58,12 @@ mkdir -p "$S/ext_ana"
 cp -R "$S/accel_src/AnathemaAccel.kext" "$S/ext_ana/"
 
 # ---- 4. kext collection (+ the IONDRV timing patch)
+# M27_NET=1 (experimental, off by default): add Apple's networking stack and its two x86 PCI Ethernet drivers,
+# AppleVmxnet3Ethernet (QEMU -device vmxnet3, VMware) and AppleEthernetRL (Realtek RTL8125 2.5GbE). Proven so far: the
+# collection links with no new unresolved symbols and the vmxnet3 driver starts and activates the NIC; link and DHCP
+# with userspace are untested.
+NET_ROOTS=
+[ "${M27_NET:-0}" = 1 ] && NET_ROOTS="com.apple.iokit.IONetworkingFamily com.apple.driver.AppleVmxnet3Ethernet com.apple.driver.AppleEthernetRL"
 log "kcbuild (a few minutes)"
 O=$S/ext_ovr
 python3 "$REPO/tools/kcbuild.py" --kernel "$KDK273/Kernels/kernel" \
@@ -72,7 +79,7 @@ python3 "$REPO/tools/kcbuild.py" --kernel "$KDK273/Kernels/kernel" \
   --undefer com.apple.iokit.IOHIDEventDriver --undefer com.apple.iokit.IOHIDEventDriverSafeBoot \
   --codeless com.apple.driver.AppleMobileFileIntegrity --base 0xffffff8002000000 --out "$S/xkc_raw.bin" \
   $(cat "$REPO/tools/kc-roots.txt") com.apple.iokit.IOSurface com.apple.iokit.IOAcceleratorFamily2 com.apple.AppleGPUWrangler \
-  com.apple.AppleGraphicsDeviceControl net.summyt.anathema.accel >"$S/kcbuild.log" 2>&1 || { tail -20 "$S/kcbuild.log" >&2; die "kcbuild failed (log: $S/kcbuild.log)"; }
+  com.apple.AppleGraphicsDeviceControl net.summyt.anathema.accel $NET_ROOTS >"$S/kcbuild.log" 2>&1 || { tail -20 "$S/kcbuild.log" >&2; die "kcbuild failed (log: $S/kcbuild.log)"; }
 python3 -I - "$S/xkc_raw.bin" "$S/xkc.bin" <<'PY'
 import sys
 d = bytearray(open(sys.argv[1], 'rb').read())
