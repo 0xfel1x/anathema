@@ -233,3 +233,13 @@ left alone.
 - b273zp (fix273wl, Dock + SystemUIServer + WallpaperAgent rebuilt with the runtime fixes): first 27 desktop.
   The Dock bar draws (window 0x0 -> 1280x800, the CGRect fix), and the Golden Gate wallpaper shows. Menubar window
   still offscreen (y=-30). Dock icon requests each block 50-70 s (iconservices store missing).
+- b273zq (fix273wn): with the ImageWallpaperConfiguration blob the image extension's acquire succeeds and the
+  Electric Blue wallpaper draws under the Dock. Finder's remaining exit (excwatch): SIGABRT in libdyld
+  `__tlv_bootstrap_error`, on the Apple Event thread. Lifted code did `ldr x8,[desc]; blraaz x8` on a TLV
+  descriptor and the bridge called the static bind target `__tlv_bootstrap` (which only aborts on dyld4) instead
+  of the thunk dyld wrote into the descriptor. aot fix: bridge Kind::Tlv -> rt `aot_tlv` calls `*desc(desc)`
+  (arm `__thread` test under rosetta matches native). Uncommitted in the m27-aot tree.
+- b273zr (fix273wo, Finder with the TLV fix): Finder stays up (1 pid, 0 exits vs 54), owns its desktop window and
+  menu windows. b273zs (fix273wp): Finder becomes frontmost and ControlCenter creates its .menuBar client, but the
+  WindowServer Menubar window stays at y=-30 (y=0 on a host Mac). b273zt (fix273wq) checks menubar autohide via
+  SLSGetMenuBarAutohideEnabled as the console user and turns it off.
