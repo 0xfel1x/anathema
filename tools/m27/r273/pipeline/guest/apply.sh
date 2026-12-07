@@ -20,10 +20,39 @@ inst() { # src dst mode owner: install a file over the existing one
 off() { [ -f "$1" ] && /bin/mv "$1" "$1.off" && say "off ${1#$MP/}"; }
 
 say "== dyld caches (11 patches, 4 KiB signatures, made on the host)"
-/usr/bin/find $W/cache -type f | while read -r f; do inst "$f" "$MP/${f#$W/cache/}" 755 root:wheel; done
+/usr/bin/find $W/cache -type f | while read -r f; do
+	d="$MP/${f#$W/cache/}"; /bin/mkdir -p "$(/usr/bin/dirname "$d")"
+	/bin/chmod 755 "$f" && /usr/sbin/chown root:wheel "$f" && /bin/mv -f "$f" "$d" && say "installed ${d#$MP/} ($(/usr/bin/stat -f %z "$d") B)"
+done
 
 say "== inst.sh: no Bluetooth controller in QEMU (bluetoothd hangs the session)"
 off $LD/com.apple.bluetoothd.plist
+
+say "== fix273b: system users and groups from the helper's dslocal (the host can't read the template's)"
+# Before the login user is made: the admin group only exists after this. The helper's own accounts (uid >= 500) are
+# not copied, and admin's membership is reset to root (the user is added by fix37).
+S=/private/var/db/dslocal/nodes/Default
+for d in $(/bin/ls "$S"); do
+	[ -d "$S/$d" ] || continue
+	/bin/mkdir -p "$N/$d"; n=0
+	for f in "$S/$d"/*.plist; do
+		[ -f "$f" ] || continue
+		b=$(/usr/bin/basename "$f")
+		[ -f "$N/$d/$b" ] && continue
+		if [ "$d" = users ]; then
+			uid=$(/usr/bin/plutil -extract uid.0 raw "$f" 2>/dev/null || echo 0)
+			[ "$uid" -ge 500 ] 2>/dev/null && { say "dslocal: skipped the helper's user $b (uid $uid)"; continue; }
+		fi
+		/bin/cp -p "$f" "$N/$d/$b" && n=$((n + 1))
+	done
+	say "dslocal $d: +$n"
+done
+G=$N/groups/admin.plist
+if [ -f "$G" ]; then
+	/usr/bin/plutil -replace users -array "$G"; /usr/bin/plutil -insert users.0 -string root "$G"
+	/usr/bin/plutil -replace groupmembers -array "$G"
+fi
+/usr/sbin/chown -R root:wheel "$N" && /bin/chmod -R go-rwx "$N"
 
 say "== inst.sh: the login user ($U, uid 501, admin)"
 DS="/usr/bin/dscl -f $N localonly"; DU=/Local/Target/Users/$U
@@ -124,21 +153,6 @@ done
 /usr/sbin/chown 501:20 $UH/Library/Preferences/com.apple.loginwindow.plist
 /bin/chmod 600 $UH/Library/Preferences/com.apple.loginwindow.plist $MP/Library/Preferences/com.apple.loginwindow.plist
 
-say "== fix273b: system users and groups from the helper's dslocal (the host can't read the template's)"
-S=/private/var/db/dslocal/nodes/Default
-for d in $(/bin/ls "$S"); do
-	[ -d "$S/$d" ] || continue
-	/bin/mkdir -p "$N/$d"; n=0
-	for f in "$S/$d"/*.plist; do
-		[ -f "$f" ] || continue
-		b=$(/usr/bin/basename "$f")
-		[ -f "$N/$d/$b" ] && continue
-		/bin/cp -p "$f" "$N/$d/$b" && n=$((n + 1))
-	done
-	say "dslocal $d: +$n"
-done
-/usr/sbin/chown -R root:wheel "$N" && /bin/chmod -R go-rwx "$N"
-fix37
 
 say "== fix273c: init_featureflags (Tahoe stand-in aborts, launchd panics): run it, exit 0"
 F=$MP/usr/libexec/init_featureflags
@@ -167,6 +181,22 @@ for d in Containers "Group Containers" "Daemon Containers" "Application Support"
 	/bin/mkdir -p "$UH/Library/$d"; /usr/sbin/chown 501:20 "$UH/Library/$d"
 done
 /bin/chmod 755 $UH; /bin/chmod 700 $UH/Library/Containers "$UH/Library/Group Containers" "$UH/Library/Daemon Containers"
+
+say "== no Apple software updates (arm64e payloads would overwrite the recompiled system; anathema ships its own)"
+SU=$MP/Library/Preferences/com.apple.SoftwareUpdate
+for k in AutomaticCheckEnabled AutomaticDownload AutomaticallyInstallMacOSUpdates CriticalUpdateInstall ConfigDataInstall; do
+	/usr/bin/defaults write "$SU" $k -bool false
+done
+/usr/bin/defaults write "$SU" CatalogURL "http://127.0.0.1:9/m27-updates-disabled"
+/usr/bin/defaults write "$MP/Library/Preferences/com.apple.commerce" AutoUpdate -bool false
+/bin/chmod 644 "$SU.plist" "$MP/Library/Preferences/com.apple.commerce.plist"
+DP=$MP/private/var/db/com.apple.xpc.launchd/disabled.plist
+/bin/mkdir -p "$(/usr/bin/dirname "$DP")"
+for j in com.apple.softwareupdated com.apple.mobile.softwareupdated com.apple.softwareupdate_firstrun_tasks; do
+	/usr/bin/defaults write "${DP%.plist}" $j -bool true
+done
+/usr/sbin/chown 0:0 "$DP"; /bin/chmod 644 "$DP"
+say "updates blocked"
 
 say "== checks"
 for f in sbin/launchd usr/lib/dyld System/Library/dyld/dyld_shared_cache_x86_64 \

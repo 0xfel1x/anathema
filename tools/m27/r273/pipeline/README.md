@@ -65,6 +65,13 @@ target only gets its PBKDF2 hash and the autologin kcpassword.
 drops the probes (m27.wtest, m27diag, winprobe/winlist, the WindowServer stderr redirect, private-data logging) and
 the backup copies. Inventory sections 2 (KEEP rows), 3 (cache) and 4 (stick) map onto steps 50, 50 and 70.
 
+## Result (2026-12-07)
+
+A target built only by this pipeline (`pipe273`, user `m27user`, fresh credentials) installs cleanly (`apply done`,
+every patched cache at full size) and boots in QEMU from the pipeline's own stick to the desktop: Dock and the
+Electric Blue wallpaper at ~9 min, stable through 13 min, no panics. Finder isn't checked separately: the public
+build has no diag daemon, so only its Dock icon shows. The menu bar is still parked (MenuBarAgent work is separate).
+
 ## Reproduction checks (2026-12-06, this Mac 26C5056a)
 
 - dyld caches: main and `.06` signatures equal fix273y/fix273m's, and the other 7 equal `fixpay273` (so every page
@@ -76,6 +83,9 @@ the backup copies. Inventory sections 2 (KEEP rows), 3 (cache) and 4 (stick) map
 - Wallpaper Index.plist and credentials: decode equal to fix273wn's (the password differs, by design).
 - Export list: 4,709,002 symbols. The hand-made one differs by ~0.15% (4,666 / 6,933 lines), all from torn lines:
   it piped 8 parallel `nm`/`dyld_info` processes into one stream. Step 20 gives every worker its own file.
+- m27aot off a 27.3 host: on an M1 with macOS 27.2 (26B123) and only the Command Line Tools (no Xcode), m27aot
+  rebuilt SystemUIServer from the 27.3 binary byte-identical to this Mac's build. Step 40 needs the 27.3 input
+  binaries and the CLT, not a 27.3 host.
 - m27aot builds: deterministic, but built with the current m27-aot tree, which is newer than the builds on the
   working target (lift.rs / aot_rt.c changed at 20:57 for the indirect-call sret fix).
 
