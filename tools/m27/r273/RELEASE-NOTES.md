@@ -26,6 +26,9 @@ Known issues:
 - The menu bar is not there yet (MenuBarAgent work is separate).
 - The wallpaper sometimes comes up as 27's default instead of the one you chose.
 - Login is automatic. Typing the password at the lock screen currently hangs, so autologin stays on.
+- Use a USB keyboard and mouse. PS/2 ports have no driver (Apple never shipped one). USB works through Apple's
+  generic xHCI driver, which matches any xHCI controller by PCI class, so AMD and Intel chipsets should both work,
+  but only QEMU's xHCI has been tried.
 - QEMU's usb-tablet sends no input. Use a relative USB mouse (`-device usb-mouse`).
 - In QEMU, moving the mouse doesn't wake a sleeping display (it looks like a frozen frame). Press a key. The
   installer keeps the display awake while it copies.
