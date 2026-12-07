@@ -1,0 +1,127 @@
+#!/bin/bash
+# 70-stick.sh: build the boot stick (a 200 MiB FAT32 ESP image) for the 27.3 target on this Mac.
+#   inputs : KDK 26C5056a + KDK 25G342 ($KDK_DIR), $WORK/target_uuid (written by an earlier step)
+#   outputs: $WORK/stick/{xkernel,xkc.bin,BOOTX64.EFI,xcp*.bin,xmark.bin,xargs.txt,xpatch-amd,stick.img}
+# Rerunnable: every product is rebuilt (the loader and AnathemaAccel builds are incremental).
+set -euo pipefail
+. "$(dirname "$0")/config.sh"
+
+S=$WORK/stick
+KDK273=$KDK_DIR/k_26C5056a/kdk_files/System/Library
+KDKT=$KDK_DIR/k_25G342/kdk_files/System/Library
+ASSETS=$REPO/crates/anathema-setup/assets
+IMG_BYTES=209715200
+
+# known-good md5s (the stick the 27.3 bring-up was proven on); a DIFF is reported, not fatal, except where noted
+declare -a NAMES=(xkernel xkc.bin BOOTX64.EFI xcp.bin xcp2.bin xcp3.bin xmark.bin xargs.txt xpatch-amd)
+known() { case $1 in
+  xkernel) echo 745f8bbc5d969b69ed8cb70c97e43586;;
+  xkc.bin) echo 856626d94bbe7444ae3cccf20f7eacee;;
+  BOOTX64.EFI) echo 4f9305f418b3b60cbb9d851f6eee52f8;;
+  xcp.bin) echo f84a6b1e5cd9702c382372dfa2d9f0c5;;
+  xcp2.bin) echo 33b03441e16d85115b3c9faf0ae38020;;
+  xcp3.bin) echo 19d82e78b8fbdf1abd4e518462b0ac1d;;
+  xmark.bin) echo fa41b845cc9d1d09ce7ea5254bd44304;;
+  xargs.txt) echo -;;
+  xpatch-amd) echo -;;
+esac; }
+
+# ---- preflight
+for d in "$KDK273/Kernels/kernel" "$KDK273/Extensions" "$KDKT/Extensions"; do
+  [ -e "$d" ] || die "missing $d: download KDK 26C5056a and 25G342 into $KDK_DIR (k_26C5056a/kdk_files, k_25G342/kdk_files); the repo's crates/anathema-media can fetch the pinned ones"
+done
+[ -f "$WORK/target_uuid" ] || die "missing $WORK/target_uuid (the target volume's boot UUID, written by an earlier pipeline step)"
+BOOT_UUID=$(head -n1 "$WORK/target_uuid" | tr -d '[:space:]')
+[ -n "$BOOT_UUID" ] || die "$WORK/target_uuid is empty"
+for f in "$REPO/tools/kcbuild.py" "$REPO/tools/kc-roots.txt" "$M27T/kpatch_csvalid.py" "$M27T/debian/xmark-273.bin" \
+         "$ASSETS/xcp.bin" "$ASSETS/xcp2.bin" "$ASSETS/xcp3.bin"; do [ -f "$f" ] || die "missing repo file $f"; done
+command -v xcrun >/dev/null || die "xcode command line tools needed (AnathemaAccel and hdiutil build)"
+case " $(cd "$REPO" && rustup target list --installed 2>/dev/null | tr '\n' ' ') " in *" x86_64-unknown-uefi "*) ;; *) die "rust target missing: rustup target add x86_64-unknown-uefi";; esac
+mkdir -p "$S"
+
+# ---- 1. xkernel: the 27.3 kernel with the CoreTrust/csvalid patch
+log "xkernel"
+python3 "$M27T/kpatch_csvalid.py" "$KDK273/Kernels/kernel" "$S/xkernel" >/dev/null
+
+# ---- 2. kext overrides (copyClientEntitlement import renamed)
+log "kext overrides"
+rm -rf "$S/ext_ovr"
+python3 -I "$P/gen_kext_overrides.py" "$S/ext_ovr" "$KDK273/Extensions" "$KDKT/Extensions" >/dev/null
+
+# ---- 3. AnathemaAccel (built in a copy so the repo stays clean)
+log "AnathemaAccel"
+rm -rf "$S/accel_src" "$S/ext_ana"
+cp -R "$M27T/kext/AnathemaAccel" "$S/accel_src"
+(cd "$S/accel_src" && bash ./build.sh) >"$S/accel_build.log" 2>&1 || { tail -20 "$S/accel_build.log" >&2; die "AnathemaAccel build failed (log: $S/accel_build.log)"; }
+mkdir -p "$S/ext_ana"
+cp -R "$S/accel_src/AnathemaAccel.kext" "$S/ext_ana/"
+
+# ---- 4. kext collection (+ the IONDRV timing patch)
+log "kcbuild (a few minutes)"
+O=$S/ext_ovr
+python3 "$REPO/tools/kcbuild.py" --kernel "$KDK273/Kernels/kernel" \
+  --ext "$S/ext_ana" --ext "$KDKT/Extensions" --ext "$KDK273/Extensions" \
+  --prefer-last com.apple.kec.corecrypto --prefer-last com.apple.kec.Compression --prefer-last com.apple.kec.pthread --prefer-last com.apple.kec.Libm \
+  --prefer-last com.apple.kec.AppleEncryptedArchive --prefer-last com.apple.kec.XrtHostedXnu --prefer-last com.apple.security.AppleImage4 \
+  --override com.apple.filesystems.lifs="$O/lifs.kext" --override com.apple.iokit.CoreAnalyticsFamily="$O/CoreAnalyticsFamily.kext" \
+  --override com.apple.iokit.IOHIDFamily="$O/IOHIDFamily.kext" --override com.apple.iokit.IOGraphicsFamily="$O/IOGraphicsFamily.kext" \
+  --override com.apple.iokit.IOAcceleratorFamily2="$O/IOAcceleratorFamily2.kext" --override com.apple.AppleGPUWrangler="$O/AppleGPUWrangler.kext" \
+  --override com.apple.AppleGraphicsDeviceControl="$O/AppleGraphicsDeviceControl.kext" \
+  --strip com.apple.security.AppleImage4:AppleSecurityExtension --strip com.apple.kext.CoreTrust:AppleSecurityExtension \
+  --codeless com.apple.driver.AppleMobileFileIntegrity --base 0xffffff8002000000 --out "$S/xkc_raw.bin" \
+  $(cat "$REPO/tools/kc-roots.txt") com.apple.iokit.IOSurface com.apple.iokit.IOAcceleratorFamily2 com.apple.AppleGPUWrangler \
+  com.apple.AppleGraphicsDeviceControl net.summyt.anathema.accel >"$S/kcbuild.log" 2>&1 || { tail -20 "$S/kcbuild.log" >&2; die "kcbuild failed (log: $S/kcbuild.log)"; }
+python3 -I - "$S/xkc_raw.bin" "$S/xkc.bin" <<'PY'
+import sys
+d = bytearray(open(sys.argv[1], 'rb').read())
+pat = bytes.fromhex('48b86c636564aaaaaaaa'); new = bytes.fromhex('48b86c63656400000000'); n = 0
+i = d.find(pat)
+while i >= 0:
+    d[i:i+10] = new; n += 1; i = d.find(pat)
+open(sys.argv[2], 'wb').write(d); print('timing patched', n, file=sys.stderr)
+if n != 2: sys.exit('expected 2 IONDRV timing hits, got %d' % n)
+PY
+
+# ---- 5. UEFI loader
+log "anathema-xboot loader"
+(cd "$REPO" && CARGO_TARGET_DIR="$S/target" cargo build --release --locked --target x86_64-unknown-uefi -p anathema-xboot) >"$S/loader_build.log" 2>&1 \
+  || { tail -20 "$S/loader_build.log" >&2; die "loader build failed (log: $S/loader_build.log)"; }
+cp "$S/target/x86_64-unknown-uefi/release/anathema-xboot.efi" "$S/BOOTX64.EFI"
+
+# ---- 6-8. straight copies and small files
+cp "$ASSETS/xcp.bin" "$ASSETS/xcp2.bin" "$ASSETS/xcp3.bin" "$S/"
+cp "$M27T/debian/xmark-273.bin" "$S/xmark.bin"
+printf '%s' "-v keepsyms=1 debug=0x14e npci=0x3000 dart=0 cpus=1 kt_fixed_zones=200 kt_var_heaps=6 rd=uuid boot-uuid=${BOOT_UUID} ipc_control_port_options=0 serial=3 anxlog=1 dk=0x8001 anxcsrint=1" >"$S/xargs.txt"
+printf '1' >"$S/xpatch-amd"
+
+# ---- 9. the stick image: 200 MiB FAT32 superfloppy
+log "stick.img"
+rm -f "$S/stick.img" "$S/stick.dmg"
+hdiutil create -quiet -size 200m -fs "MS-DOS FAT32" -volname ESP -layout NONE "$S/stick.dmg" >/dev/null
+MNT=$(hdiutil attach -nobrowse "$S/stick.dmg" 2>/dev/null | awk '/\/Volumes\//{sub(/^.*\/Volumes/,"/Volumes"); print; exit}')
+[ -n "$MNT" ] || die "hdiutil attach failed"
+detach() { [ -n "${MNT:-}" ] && hdiutil detach -quiet "$MNT" 2>/dev/null || true; MNT=; }
+trap detach EXIT
+mkdir -p "$MNT/EFI/BOOT" "$MNT/anathema"
+cp "$S/BOOTX64.EFI" "$MNT/EFI/BOOT/BOOTX64.EFI"
+for f in xkernel xkc.bin xcp.bin xcp2.bin xcp3.bin xmark.bin xargs.txt xpatch-amd; do cp "$S/$f" "$MNT/anathema/$f"; done
+sync
+# verify what the filesystem holds before detaching
+bad=0
+cmp -s "$S/BOOTX64.EFI" "$MNT/EFI/BOOT/BOOTX64.EFI" || bad=1
+for f in "${NAMES[@]}"; do [ "$f" = BOOTX64.EFI ] || cmp -s "$S/$f" "$MNT/anathema/$f" || bad=1; done
+detach; trap - EXIT
+mv "$S/stick.dmg" "$S/stick.img"
+[ "$bad" = 0 ] || die "stick.img contents differ from the inputs"
+[ "$(stat -f %z "$S/stick.img")" = "$IMG_BYTES" ] || die "stick.img is $(stat -f %z "$S/stick.img") bytes, expected $IMG_BYTES"
+head -c 128 "$S/stick.img" | strings | grep -q FAT32 || log "warning: stick.img does not look FAT32"
+
+# ---- 10. summary
+echo
+printf '%-14s %-34s %-34s %s\n' file md5 known-good result
+for f in "${NAMES[@]}"; do
+  m=$(md5 -q "$S/$f"); k=$(known "$f")
+  if [ "$k" = - ]; then r=n/a; elif [ "$m" = "$k" ]; then r=same; else r=DIFF; log "warning: $f differs from the known-good stick"; fi
+  printf '%-14s %-34s %-34s %s\n' "$f" "$m" "$k" "$r"
+done
+echo "stick image: $S/stick.img ($IMG_BYTES bytes)"

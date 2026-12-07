@@ -7,7 +7,8 @@ import machox
 import build_root as br
 
 W = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(W, 'tahoe_x86b')
+D = os.environ.get('M27_DATA', W)  # data dir: tahoe_x86*, exports_all.txt, dsmos, build.log (pipeline sets it)
+SRC = os.path.join(D, 'tahoe_x86b')
 TPL = 'System/Library/Templates/Data/'
 
 
@@ -62,6 +63,10 @@ def main():
             else:
                 add_bytes(tf, dst, data, st)
             n += 1
+    if os.environ.get('M27_NODIAG'):  # public builds: no boot diag daemon
+        tf.close()
+        sys.stderr.write(f'overlay files {n} weakened {w}\n')
+        return
     with open(os.path.join(W, 'm27diag.sh'), 'rb') as f:
         add_bytes(tf, 'usr/local/bin/m27diag.sh', f.read(), mode=0o755)
     plist = b'''<?xml version="1.0" encoding="UTF-8"?>

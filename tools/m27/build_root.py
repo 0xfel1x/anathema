@@ -13,10 +13,11 @@ import os, stat, sys, tarfile, io, subprocess, time
 import machox
 
 W = os.path.dirname(os.path.abspath(__file__))
-TAHOE = os.path.join(W, 'tahoe_x86')
+D = os.environ.get('M27_DATA', W)  # data dir: tahoe_x86*, exports_all.txt, dsmos, build.log (pipeline sets it)
+TAHOE = os.path.join(D, 'tahoe_x86')
 ROSETTA = '/System/Volumes/Preboot/Cryptexes/Rosetta'
 TEMPLATE = '/System/Library/Templates/Data'
-EXPORTS = os.path.join(W, 'exports_all.txt')
+EXPORTS = os.path.join(D, 'exports_all.txt')
 
 SKIP_PREFIX = (
     'System/Volumes/', 'System/Library/AssetsV2/', 'System/Library/Templates/', 'System/Library/Kernels/',
@@ -26,7 +27,7 @@ SKIP_PREFIX = (
 )
 ROSETTA_SKIP = ('System/Library/dyld/aot_shared_cache',)
 
-log = open(os.path.join(W, 'build.log'), 'w')
+log = open(os.path.join(D, 'build.log'), 'w')
 stats = {'thin': 0, 'standin': 0, 'dropped': 0, 'plain': 0, 'unreadable': 0, 'weakened': 0, 'bytes': 0}
 exports = None
 emitted = {}  # path -> layer, for override order

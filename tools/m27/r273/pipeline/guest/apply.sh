@@ -1,0 +1,179 @@
+#!/bin/sh
+# m27 pipeline: every KEEP modification of the hand-built 27.3 target (tools/m27/r273/INSTALLER_INVENTORY.md
+# section 2), folded into one ordered pass. Runs as root in the install helper guest after the root, the stand-in
+# overlays and this payload are unpacked. usage: apply.sh MOUNTPOINT   (payload = this script's directory)
+#
+# Order follows the order the fix passes were applied to the working target (inst.sh, fix273 = the 27.2.1 replay,
+# fix273b ... fix273wv). Not carried over on purpose: probes and diagnostics (m27.wtest, m27diag, winprobe_pl/winlist,
+# fix62's WindowServer stderr redirect, Enable-Private-Data logging), the *.tahoe/*.noent/... backup copies,
+# fix273e/k/x/xb (superseded or reverted), the private/var/m27fix cache signatures (the caches arrive pre-signed).
+MP=$1; W=$(cd "$(dirname "$0")" && pwd)
+U=$(/bin/cat $W/creds/user); UH=$MP/Users/$U
+N="$MP/private/var/db/dslocal/nodes/Default"
+LD=$MP/System/Library/LaunchDaemons; LA=$MP/System/Library/LaunchAgents
+CS=$MP/System/Library/CoreServices
+say() { echo "$*"; }
+inst() { # src dst mode owner: install a file over the existing one
+	/bin/mkdir -p "$(/usr/bin/dirname "$2")" && /bin/cp "$1" "$2.m27new" && /bin/chmod $3 "$2.m27new" && \
+		/usr/sbin/chown $4 "$2.m27new" && /bin/mv -f "$2.m27new" "$2" && say "installed ${2#$MP/}"
+}
+off() { [ -f "$1" ] && /bin/mv "$1" "$1.off" && say "off ${1#$MP/}"; }
+
+say "== dyld caches (11 patches, 4 KiB signatures, made on the host)"
+/usr/bin/find $W/cache -type f | while read -r f; do inst "$f" "$MP/${f#$W/cache/}" 755 root:wheel; done
+
+say "== inst.sh: no Bluetooth controller in QEMU (bluetoothd hangs the session)"
+off $LD/com.apple.bluetoothd.plist
+
+say "== inst.sh: the login user ($U, uid 501, admin)"
+DS="/usr/bin/dscl -f $N localonly"; DU=/Local/Target/Users/$U
+$DS -create $DU 2>&1
+$DS -create $DU UniqueID 501
+$DS -create $DU PrimaryGroupID 20
+$DS -create $DU UserShell /bin/zsh
+$DS -create $DU RealName "$U"
+$DS -create $DU NFSHomeDirectory /Users/$U
+$DS -append /Local/Target/Groups/admin GroupMembership $U 2>&1
+/bin/mkdir -p $UH && /usr/sbin/chown 501:20 $UH
+/usr/bin/defaults write $MP/Library/Preferences/com.apple.loginwindow autoLoginUser $U
+
+fix37() { # password (generated, SALTED-SHA512-PBKDF2 ShadowHashData) + admin group membership
+	P="$N/users/$U.plist"; G="$N/groups/admin.plist"
+	/usr/bin/plutil -replace ShadowHashData -array "$P"
+	/usr/bin/plutil -insert ShadowHashData.0 -data "$(/bin/cat $W/creds/shd.b64)" "$P"
+	/usr/bin/plutil -replace authentication_authority -array "$P"
+	/usr/bin/plutil -insert authentication_authority.0 -string ";ShadowHash;HASHLIST:<SALTED-SHA512-PBKDF2>" "$P"
+	/usr/bin/plutil -replace passwd -array "$P"
+	/usr/bin/plutil -insert passwd.0 -string "********" "$P"
+	UUID=$(/usr/bin/plutil -extract generateduid.0 raw "$P" 2>/dev/null)
+	if ! /usr/bin/plutil -p "$G" | /usr/bin/grep -q "\"$U\""; then
+		/usr/bin/plutil -insert users.0 -string $U "$G" 2>&1 || { /usr/bin/plutil -replace users -array "$G"; /usr/bin/plutil -insert users.0 -string $U "$G"; }
+		[ -n "$UUID" ] && /usr/bin/plutil -insert groupmembers.0 -string "$UUID" "$G" 2>&1
+	fi
+	/usr/sbin/chown root:wheel "$P" "$G"; /bin/chmod 600 "$P"
+	say "fix37: $U password set, uuid $UUID, admin $(/usr/bin/plutil -extract users raw "$G" 2>/dev/null | /usr/bin/tr '\n' ' ')"
+}
+
+say "== fix2: daemon crashes are logged, not kernel panics"
+n=0; for p in $LD/*.plist; do /usr/bin/grep -q _PanicOnCrash "$p" && /usr/bin/plutil -remove _PanicOnCrash "$p" && n=$((n + 1)); done
+say "removed _PanicOnCrash from $n plists"
+
+say "== fix5/fix68: daemons that crash in QEMU and the crash reporters"
+for j in com.apple.AirPlayXPCHelper com.apple.ReportCrash.Root com.apple.analyticsd com.apple.audioanalyticsd \
+	com.apple.ecosystemanalyticsd com.apple.icloud.searchpartyd com.apple.mobileassetd com.apple.osanalytics.osanalyticshelper \
+	com.apple.security.cryptexd com.apple.watchdogd com.apple.wifianalyticsd; do off $LD/$j.plist; done
+for f in $LA/com.apple.ReportCrash*.plist; do off "$f"; done
+
+say "== fix7: mediaremoted/mediaremoteagent (the exception path crashes the kernel)"
+for d in $LD $LA; do for f in $d/com.apple.mediaremoted*.plist $d/com.apple.mediaremoteagent*.plist; do off "$f"; done; done
+
+say "== fix21+fix61: WindowServer launcher (Tahoe stand-in, BKTouch services, 27's entitlements)"
+WS=$MP/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer
+inst $W/bin/WindowServer $WS 755 root:wheel
+
+say "== fix37"
+fix37
+
+say "== fix39: CoreDisplay IOPresentment off (can't map the IONDRV framebuffer)"
+P=$MP/Library/Preferences/com.apple.CoreDisplay
+/usr/bin/defaults write $P useIOP -bool NO; /usr/bin/defaults write $P useIOP_onIG -bool NO
+/bin/chmod 644 $P.plist; /usr/sbin/chown root:wheel $P.plist
+
+say "== fix56: no .AppleSetupDone, no /System/Installation (WindowServer lets windows order in before login)"
+/bin/rmdir $MP/System/Installation 2>/dev/null && say "removed System/Installation"
+[ -e $MP/var/db/.AppleSetupDone ] && /bin/rm -f $MP/var/db/.AppleSetupDone && say "removed .AppleSetupDone"
+
+say "== fix65: WindowServer QuartzCore switches (software render path without the ROI pass)"
+P=$LD/com.apple.WindowServer.plist
+/usr/libexec/PlistBuddy -c "Delete :EnvironmentVariables" $P 2>/dev/null
+/usr/libexec/PlistBuddy -c "Add :EnvironmentVariables dict" $P
+for v in CA_DISABLE_DIRTY_REGIONS CA_DISABLE_BACKDROP_CACHE CA_DISABLE_WINDOW_FLATTENING CA_DISABLE_OCCLUSION_CULLING CA_ALWAYS_RENDER; do
+	/usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:$v string 1" $P
+done
+
+say "== fix67: Installer Progress off"
+off $LD/com.apple.InstallerProgress.plist
+
+say "== fix74: logind (Tahoe stand-in) with 27's session entitlements"
+inst $W/bin/logind $CS/logind 755 root:wheel
+
+say "== fix88: diskarbitrationd (Tahoe) with a 27-ordered MIG routine table"
+inst $W/bin/diskarbitrationd $MP/usr/libexec/diskarbitrationd 755 root:wheel
+
+say "== fix89: autologin"
+/usr/bin/defaults write $MP/Library/Preferences/com.apple.loginwindow autoLoginUser $U
+inst $W/creds/kcpassword $MP/private/etc/kcpassword 600 root:wheel
+
+say "== fix93/fix273f/fix273g: UserAccountUpdater plugins that never return (3 of 37 off)"
+/bin/mkdir -p $CS/UAUPlugins.off
+for b in ScreenTimeUAU CalendarMigrationUserAccountUpdaterPlugin MiniLauncherPlugin; do
+	[ -d $CS/UAUPlugins/$b.bundle ] && /bin/mv $CS/UAUPlugins/$b.bundle $CS/UAUPlugins.off/ && say "off $b"
+done
+
+say "== fix104: BTAudioHALPlugin (coreaudiod spins on it)"
+/bin/mkdir -p $MP/usr/local/disabled
+for p in $(/usr/bin/find $MP/System/Library/Audio $MP/Library/Audio -maxdepth 4 -name "BTAudioHALPlugin*" 2>/dev/null); do
+	/bin/mv "$p" $MP/usr/local/disabled/ && say "moved ${p#$MP/}"
+done
+
+say "== fix105/fix273g: MiniBuddyLaunch = false (loginwindow would run Setup instead of the desktop)"
+/bin/mkdir -p $UH/Library/Preferences
+for p in $UH/Library/Preferences/com.apple.loginwindow $MP/Library/Preferences/com.apple.loginwindow; do
+	/usr/bin/defaults write $p MiniBuddyLaunch -bool false
+done
+/usr/sbin/chown 501:20 $UH/Library/Preferences/com.apple.loginwindow.plist
+/bin/chmod 600 $UH/Library/Preferences/com.apple.loginwindow.plist $MP/Library/Preferences/com.apple.loginwindow.plist
+
+say "== fix273b: system users and groups from the helper's dslocal (the host can't read the template's)"
+S=/private/var/db/dslocal/nodes/Default
+for d in $(/bin/ls "$S"); do
+	[ -d "$S/$d" ] || continue
+	/bin/mkdir -p "$N/$d"; n=0
+	for f in "$S/$d"/*.plist; do
+		[ -f "$f" ] || continue
+		b=$(/usr/bin/basename "$f")
+		[ -f "$N/$d/$b" ] && continue
+		/bin/cp -p "$f" "$N/$d/$b" && n=$((n + 1))
+	done
+	say "dslocal $d: +$n"
+done
+/usr/sbin/chown -R root:wheel "$N" && /bin/chmod -R go-rwx "$N"
+fix37
+
+say "== fix273c: init_featureflags (Tahoe stand-in aborts, launchd panics): run it, exit 0"
+F=$MP/usr/libexec/init_featureflags
+[ -f $F.tahoe ] || /bin/mv $F $F.tahoe
+/bin/cat > $F <<'X'
+#!/bin/sh
+/usr/libexec/init_featureflags.tahoe "$@"
+echo "m27: init_featureflags exited $? (ignored)" > /dev/console
+exit 0
+X
+/usr/sbin/chown root:wheel $F && /bin/chmod 755 $F
+
+say "== fix273h..wv: m27aot builds of the 27.3 arm64e-only binaries"
+/bin/mkdir -p $MP/usr/local/aot
+M=$CS/MenuBarAgent.app
+if [ ! -d $M ]; then /bin/mkdir -p $M && /bin/cp -R $W/aot/MenuBarAgent.app/ $M/ && /usr/sbin/chown -R root:wheel $M && say "added MenuBarAgent.app"; fi
+while IFS='	' read -r R F; do inst "$W/aot/$F" "$MP/$R" 755 root:wheel; done < $W/aot/list.tsv
+
+say "== fix273wn: wallpaper = Solid Colors/Electric Blue through the image extension (no GPU for aerials)"
+S="$UH/Library/Application Support/com.apple.wallpaper/Store"
+/bin/mkdir -p "$S" && /bin/cp $W/Index.plist "$S/Index.plist" && /bin/chmod 644 "$S/Index.plist"
+
+say "== fix273t: the home belongs to the user; container roots exist (containermanagerd EACCES otherwise)"
+/usr/sbin/chown -R 501:20 $UH
+for d in Containers "Group Containers" "Daemon Containers" "Application Support" Caches Preferences; do
+	/bin/mkdir -p "$UH/Library/$d"; /usr/sbin/chown 501:20 "$UH/Library/$d"
+done
+/bin/chmod 755 $UH; /bin/chmod 700 $UH/Library/Containers "$UH/Library/Group Containers" "$UH/Library/Daemon Containers"
+
+say "== checks"
+for f in sbin/launchd usr/lib/dyld System/Library/dyld/dyld_shared_cache_x86_64 \
+	System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer \
+	System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow; do /bin/ls -lan "$MP/$f" 2>&1; done
+/usr/bin/od -A d -t x1 -j 133792766 -N 2 $MP/System/Library/dyld/dyld_shared_cache_x86_64 | /usr/bin/head -1
+/usr/bin/plutil -p $MP/Library/Preferences/com.apple.loginwindow.plist 2>&1 | /usr/bin/grep -v -i password
+/usr/bin/sed -n '/ProductBuildVersion/,+1p;/ProductVersion/,+1p' $MP/System/Library/CoreServices/SystemVersion.plist
+/bin/sync
+say "apply done"

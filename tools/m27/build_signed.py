@@ -8,9 +8,10 @@ import os, io, stat, struct, subprocess, sys, tarfile, tempfile
 import machox
 
 W = os.path.dirname(os.path.abspath(__file__))
-SRCS = [os.path.join(W, 'tahoe_x86'), os.path.join(W, 'tahoe_x86b')]
+D = os.environ.get('M27_DATA', W)  # data dir: tahoe_x86*, exports_all.txt, dsmos, build.log (pipeline sets it)
+SRCS = [os.path.join(D, 'tahoe_x86'), os.path.join(D, 'tahoe_x86b')]
 TPL = 'System/Library/Templates/Data/'
-exports = set(l.rstrip('\n') for l in open(os.path.join(W, 'exports_all.txt')))
+exports = set(l.rstrip('\n') for l in open(os.path.join(D, 'exports_all.txt')))
 
 
 def owner_of(rel):
@@ -38,7 +39,7 @@ def undsmos(thin, tmp):
     """decrypt the protected segments with ./dsmos (Blowfish-CBC with the SMC OS key, as the DSMOS kext does)"""
     a, b = os.path.join(tmp, 'prot'), os.path.join(tmp, 'clear')
     open(a, 'wb').write(thin)
-    subprocess.run([os.path.join(W, 'dsmos'), a, b], check=True, capture_output=True)
+    subprocess.run([os.path.join(D, 'dsmos'), a, b], check=True, capture_output=True)
     return open(b, 'rb').read()
 
 
