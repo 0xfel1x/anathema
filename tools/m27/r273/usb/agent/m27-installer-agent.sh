@@ -26,8 +26,23 @@ try=1
 while :; do
   /bin/rm -f "$STARTED"
   say "launching installer app (attempt $try)"
+  # On 27 the app's first window can come up invisible when it opens while the session is still starting
+  # (it sits in its warnings alert, off screen). Re-activating it via LaunchServices brings it forward, so poke it
+  # a few times early on. Only while it is running (open -b must never start a second, non-root copy) and only
+  # before the install has started.
+  (
+    for d in 15 30 45 60; do
+      /bin/sleep "$d"
+      [ -e "$STARTED" ] && exit 0
+      /usr/bin/pgrep -x M27Installer >/dev/null || continue
+      /bin/launchctl asuser "$UID_" /usr/bin/open -b net.summyt.anathema.m27installer >/dev/null 2>&1 \
+        && say "brought the installer to the front"
+    done
+  ) &
+  POKE=$!
   /bin/launchctl asuser "$UID_" "$APP" >>"$LOG" 2>&1
   rc=$?
+  kill "$POKE" 2>/dev/null
   say "installer app exited $rc"
   [ "$rc" -ne 0 ] || exit 0
   # relaunch once, but only if it died before the install started

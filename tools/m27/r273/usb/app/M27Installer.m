@@ -211,6 +211,10 @@ static BOOL AcceptWarnings(void) {
   NSArray *_disks;
   BOOL _installing;
   NSMutableString *_tail;
+  id<NSObject> _activity;          // keeps App Nap and idle sleep away while installing
+  NSTimer *_follow;                // follows the install log file
+  NSString *_followPath;
+  unsigned long long _followOff;
 }
 
 static NSTextField *Label(NSString *s, CGFloat size, BOOL bold, NSColor *color) {
@@ -399,7 +403,9 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold, NSColor *color) 
   _confirm.stringValue = @""; _confirm.enabled = NO; _go.enabled = NO;
   if (!_disks.count) {
     _status.stringValue = note ?: @"No suitable disk found. The installer needs an internal or external disk of at least 64 GB "
-                                  @"(the USB stick you booted from is never offered). Connect one and press Rescan.";
+                                  @"(the USB stick you booted from is never offered). Connect one and press Rescan. "
+                                  @"If your disk is installed but not listed, set SATA mode to AHCI in your firmware settings "
+                                  @"(RAID / Intel RST mode hides SATA disks from macOS).";
     _status.textColor = [NSColor systemOrangeColor];
   } else {
     _status.stringValue = [NSString stringWithFormat:@"%lu disk%@ found. Select one.", (unsigned long)_disks.count, _disks.count == 1 ? @"" : @"s"];
@@ -460,31 +466,66 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold, NSColor *color) 
   _status.stringValue = [NSString stringWithFormat:@"Installing onto %@ ... do not power off or remove the stick.", d[@"id"]];
   _status.textColor = [NSColor labelColor];
   [[NSFileManager defaultManager] createFileAtPath:kStartedPath contents:[NSData data] attributes:nil];  // tells the agent not to relaunch
+  // The display follows the log file rather than a pipe, so the script can never block on its output, and the
+  // activity keeps App Nap, idle system sleep and idle display sleep away for the whole install (the copy takes long
+  // enough for the default 10 min display sleep to blank the progress).
+  _activity = [[NSProcessInfo processInfo] beginActivityWithOptions:(NSActivityUserInitiated | NSActivityIdleDisplaySleepDisabled |
+                                                                     NSActivityLatencyCritical)
+                                                             reason:@"Installing macOS 27"];
+  _followPath = gDry ? @"/private/tmp/m27-install-dryrun.log" : kLogPath;
+  NSDictionary *fa = [[NSFileManager defaultManager] attributesOfItemAtPath:_followPath error:nil];
+  _followOff = fa ? [fa fileSize] : 0;
   NSTask *t = [NSTask new];
   t.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
   NSMutableArray *args = [NSMutableArray arrayWithObjects:gScript, d[@"id"], nil];
   if (gDry) [args addObject:@"--dry-run"];
   t.arguments = args;
-  NSPipe *p = [NSPipe pipe];
-  t.standardOutput = p; t.standardError = p;
+  NSMutableDictionary *env = [[[NSProcessInfo processInfo] environment] mutableCopy];
+  env[@"M27_LOG"] = _followPath;
+  t.environment = env;
+  t.standardInput = [NSFileHandle fileHandleWithNullDevice];
+  t.standardOutput = [NSFileHandle fileHandleWithNullDevice];
+  t.standardError = [NSFileHandle fileHandleWithNullDevice];
   __weak AppDelegate *ws = self;
-  p.fileHandleForReading.readabilityHandler = ^(NSFileHandle *h) {
-    NSData *data = [h availableData];
-    if (!data.length) { h.readabilityHandler = nil; return; }
-    NSString *s = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
-    dispatch_async(dispatch_get_main_queue(), ^{
-      [ws appendOutput:s];
-    });
-  };
+  _follow = [NSTimer timerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *tm) { [ws readLog]; }];
+  _follow.tolerance = 0.2;
+  [[NSRunLoop mainRunLoop] addTimer:_follow forMode:NSRunLoopCommonModes];
   t.terminationHandler = ^(NSTask *tt) {
     int rc = tt.terminationStatus;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [ws finished:rc]; });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      [ws stopFollowing];
+      [ws finished:rc];
+    });
   };
   NSError *err = nil;
   if (![t launchAndReturnError:&err]) {
     [self appendLog:[NSString stringWithFormat:@"cannot start %@: %@\n", gScript, err.localizedDescription]];
+    [self stopFollowing];
     [self finished:127];
   }
+}
+
+- (void)readLog {
+  if (!_followPath) return;
+  NSFileHandle *h = [NSFileHandle fileHandleForReadingAtPath:_followPath];
+  if (!h) return;
+  unsigned long long end = [h seekToEndOfFile];
+  if (end < _followOff) _followOff = 0;  // the log was replaced
+  if (end > _followOff) {
+    [h seekToFileOffset:_followOff];
+    NSData *data = [h readDataOfLength:(NSUInteger)(end - _followOff)];
+    _followOff += data.length;
+    NSString *s = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
+               ?: [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
+    if (s.length) [self appendOutput:s];
+  }
+  [h closeFile];
+}
+
+- (void)stopFollowing {
+  [self readLog];
+  [_follow invalidate]; _follow = nil;
+  if (_activity) { [[NSProcessInfo processInfo] endActivity:_activity]; _activity = nil; }
 }
 
 - (void)finished:(int)rc {

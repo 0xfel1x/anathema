@@ -21,13 +21,20 @@ What works in QEMU (2026-12-07, release candidate `stick-final`):
 
 Known issues:
 
-- The Keyboard Setup Assistant pops up for non-Apple keyboards. Quit it.
+- Keyboard Setup Assistant is turned off (it popped up for every PC keyboard), so the keyboard type stays ANSI. If
+  your keyboard is ISO or JIS, some keys may be swapped.
 - The menu bar is not there yet (MenuBarAgent work is separate).
 - The wallpaper sometimes comes up as 27's default instead of the one you chose.
 - Login is automatic. Typing the password at the lock screen currently hangs, so autologin stays on.
 - QEMU's usb-tablet sends no input. Use a relative USB mouse (`-device usb-mouse`).
-- The installer app's click path has only been checked by running the same script it runs. The QEMU mouse was too
-  unreliable to click through it.
+- In QEMU, moving the mouse doesn't wake a sleeping display (it looks like a frozen frame). Press a key. The
+  installer keeps the display awake while it copies.
+- The installer app was clicked through in QEMU with a USB mouse: the six warnings, picking the disk, typing its id,
+  the final erase alert, then the copy to DONE. The disk it installed boots on its own (NVMe, desktop in about 9 min).
+  In QEMU the copy takes about an hour. On real hardware it should be faster.
+- If the installer lists no disk, check that SATA is set to AHCI in your firmware. RAID / Intel RST mode hides SATA
+  disks from macOS. NVMe disks show up either way.
+- The installer can't be cancelled once the copy starts. Leave it running until it says Done.
 
 ## What you need
 
@@ -50,7 +57,8 @@ ready-made image.
 
 1. `tools/m27/r273/pipeline/run.sh` builds the target and its boot files (steps 00-90, several hours). At the end
    it prints the account name and password it generated for you. They are also in `$WORK/credentials`.
-2. The fix-usb pass plus `usb/make_stick.sh` turn the target into the stick image.
+2. `usb/build_stick.sh` turns the target into the stick image. It runs the fix-usb pass in a QEMU VM, then
+   `usb/make_stick.sh`. See `usb/README.md` for its arguments.
 3. `sudo usb/write_stick.sh stick.img /dev/sdX --model "<model>" --size-gb <N>` writes it. It refuses unless the
    device is a USB disk with that model and size, nothing on it is mounted, and you type the device name.
    **This erases the stick.**
