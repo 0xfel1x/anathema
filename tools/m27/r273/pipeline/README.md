@@ -17,9 +17,9 @@ and is recompiled or patched locally.
   supplies the 1,085 x86_64 stand-ins for executables 27 ships arm64e-only (launchd, loginwindow, logind, ...).
   `manifests/*.sha256` list the exact paths and hashes. The extraction is checked against them, so any other
   Tahoe build is refused.
-- **KDKs** 26C5056a and 25G342 under `$KDK_DIR/k_<build>/kdk_files` (`crates/anathema-media` fetches the pinned
+- **KDKs** 26C5056a and 25G342 under `$KDK_DIR/k_<build>/kdk_files` (default `$WORK/kdk`) (`crates/anathema-media` fetches the pinned
   ones).
-- **m27aot** (`AOT_DIR`, default the xboot-m27 checkout's `tools/m27/aot`), the arm64e -> x86_64 recompiler with
+- **m27aot** (`AOT_DIR`, default `tools/m27/aot` in this repo), the arm64e -> x86_64 recompiler with
   the 27.3 runtime fixes (sret, TLV, typed send, HFA, indirect sret).
 - **A QEMU/KVM host** (`DEB`, default `debian-lan`, work dir `DEBDIR`, ~70 GB): qemu-system-x86_64, OVMF, socat,
   pnmtopng, zstd. It also needs the install helper (`~/m27/stick_inst.img` + `ws_inst.img`, see Gaps).
@@ -110,6 +110,5 @@ million. It's the replacement for step 20 once the caches come from installer me
   APFS and there is no Linux APFS writer, so a Linux-built helper can't run inst.sh yet; on a Mac `patchroot2.sh`
   applies them. Step 80 depends on it, and fix273b copies its dslocal system users and
   groups into the target, because the host can't read 27's template dslocal without root.
-- The m27-aot tree's runtime fixes are uncommitted in the xboot-m27 checkout.
 - 611 arm-only executables have no stand-in and are dropped (see `../dropped_toplevel_apps.txt`), so most
   /System/Applications apps don't run.
