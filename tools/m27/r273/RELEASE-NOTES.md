@@ -1,0 +1,66 @@
+# Anathema m27 beta: macOS 27.3 on x86_64
+
+The first public build of the 27.3 pipeline. You build your own install stick from your own Apple media. It boots
+macOS 27.3 (26C5056a) on an x86_64 machine with Anathema's own UEFI loader, and it can install itself onto an
+internal disk.
+
+## Status
+
+Tested in QEMU/KVM only. **Nobody has booted this on a real PC yet.** If you try it on hardware, you are the first:
+please report what happened (serial log, a photo of the screen) in #builds.
+
+What works in QEMU (2026-12-07, release candidate `stick-final`):
+
+- The stick boots 27.3 to the desktop with autologin: WindowServer, Dock, Finder, SystemUIServer, wallpaper.
+- The USB keyboard and a USB mouse work (IOUSBHostHIDDevice + IOHIDEventDriver in the kernel collection).
+- The installer app on the stick lists internal disks (it was tested with an NVMe disk), erases the one you
+  confirm, copies the system, sets up the EFI partition, and the installed disk then boots on its own without the
+  stick.
+- Apple software update is turned off. Apple's updates are arm64 and would overwrite the recompiled system, so
+  Anathema ships its own updates.
+
+Known issues:
+
+- The Keyboard Setup Assistant pops up for non-Apple keyboards. Quit it.
+- The menu bar is not there yet (MenuBarAgent work is separate).
+- The wallpaper sometimes comes up as 27's default instead of the one you chose.
+- Login is automatic. Typing the password at the lock screen currently hangs, so autologin stays on.
+- QEMU's usb-tablet sends no input. Use a relative USB mouse (`-device usb-mouse`).
+- The installer app's click path has only been checked by running the same script it runs. The QEMU mouse was too
+  unreliable to click through it.
+
+## What you need
+
+- **An Apple Silicon Mac on macOS 27.3 (26C5056a) exactly**, with Rosetta, Xcode, Homebrew `openssl@3`, python3,
+  zstd, and Rust >= 1.88 from rustup with the `x86_64-unknown-uefi` target. The 27.3 system is built from this
+  Mac's own system.
+- **A Linux box with QEMU/KVM**, about 70 GB free, for the install step.
+- **Apple's installers**, fetched by `fetch_apple.py` from Apple's own servers. It shows you Apple's license and
+  downloads only after you type `AGREE`. Note: 27.3 is a beta, so its license is Apple's pre-release seed agreement
+  (confidential beta software). Read it.
+- **KDKs** 26C5056a and 25G342. You download these yourself from the dortania mirror. The pipeline pins each one by
+  build, size and sha256, and they are never redistributed.
+- **A USB stick of 64 GB or more** (the image is about 36.5 GB, written 1:1), and an internal disk of 64 GB or more
+  to install onto.
+
+Nothing Apple is in the repo or in any download from us. Each user builds their own stick. That is why there is no
+ready-made image.
+
+## How
+
+1. `tools/m27/r273/pipeline/run.sh` builds the target and its boot files (steps 00-90, several hours). At the end
+   it prints the account name and password it generated for you. They are also in `$WORK/credentials`.
+2. The fix-usb pass plus `usb/make_stick.sh` turn the target into the stick image.
+3. `sudo usb/write_stick.sh stick.img /dev/sdX --model "<model>" --size-gb <N>` writes it. It refuses unless the
+   device is a USB disk with that model and size, nothing on it is mounted, and you type the device name.
+   **This erases the stick.**
+4. Boot the PC from the stick. The installer opens by itself. It names the disk it will erase and asks you to type
+   its id and confirm. **This erases that disk.** When it says done, restart without the stick.
+
+## Next
+
+- Building without a Mac (Linux and Windows hosts). The pieces exist (portable signing, export lists, APFS
+  ownership, GPT tools) but aren't wired into one run yet.
+- Real hardware reports.
+- Building the root from Apple's installer instead of the host Mac's own system, so the Mac doesn't have to be on
+  27.3.
