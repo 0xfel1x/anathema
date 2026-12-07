@@ -34,7 +34,14 @@ done
 DU=$MP/private/var/db/com.apple.xpc.launchd/disabled.501.plist
 /usr/bin/defaults write "${DU%.plist}" com.apple.DiskArbitrationAgent -bool true
 /usr/sbin/chown 0:0 "$DU"; /bin/chmod 644 "$DU"
-echo "updates blocked:"; /usr/bin/defaults read "$SU"; /usr/bin/plutil -p "$DP"
+# loginwindow opens Keyboard Setup Assistant for every keyboard it can't identify, which on a PC is nearly all of
+# them. Park the app so there is nothing to launch: the keyboard then stays ANSI, which is also the default.
+# This lands on installed disks too, since install-to-disk.sh copies the stick root.
+KSA=$MP/System/Library/CoreServices/KeyboardSetupAssistant.app
+if [ -d "$KSA" ]; then
+  /bin/mv "$KSA" "$KSA.disabled-by-anathema" && echo "keyboard setup assistant parked"
+fi
+echo "updates blocked:";/usr/bin/defaults read "$SU"; /usr/bin/plutil -p "$DP"
 /bin/ls -laR "$M" | /usr/bin/head -20
 /bin/ls -la "$MP/Library/LaunchDaemons/m27.installer.plist"
 echo "fix-usb done"
