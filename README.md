@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/anathema-banner.png" alt="Anathema" width="100%">
+  <img src=".github/assets/anathema-banner.png" alt="Anathema: macOS 27.3, on a PC Apple never made" width="100%">
 </p>
 
 <p align="center">
@@ -7,7 +7,7 @@
   <a href="https://github.com/riftaway7-code/anathema/forks"><img alt="Forks" src="https://img.shields.io/github/forks/riftaway7-code/anathema?style=for-the-badge&logo=github&labelColor=000000&color=d11a20"></a>
   <a href="https://discord.gg/ZSQxYC8RT7"><img alt="Discord" src="https://img.shields.io/badge/discord-join-d11a20?style=for-the-badge&logo=discord&logoColor=white&labelColor=000000"></a>
   <img alt="Written in Rust" src="https://img.shields.io/badge/rust-UEFI-d11a20?style=for-the-badge&logo=rust&logoColor=white&labelColor=000000">
-  <img alt="macOS 27.2" src="https://img.shields.io/badge/macOS-27.2-d11a20?style=for-the-badge&logo=apple&logoColor=white&labelColor=000000">
+  <img alt="macOS 27.3" src="https://img.shields.io/badge/macOS-27.3-d11a20?style=for-the-badge&logo=apple&logoColor=white&labelColor=000000">
 </p>
 
 <p align="center">
@@ -26,12 +26,12 @@
 
 Anathema boots **macOS 27** on a regular PC with **our own boot loader**. No OpenCore. It starts Apple's real Intel macOS 27 kernel from a UEFI loader, loads the kexts it needs, and brings up Apple's real userspace on top.
 
-The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It does not translate or emulate ARM.** The arm64 translator (`anathema-xlat`) and virtual machine (`anathema-rt`) in this repo belong to a separate, older [research track](#research-track-arm64-translation-the-original-approach) and are not used to boot.
+The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It does not translate or emulate ARM at runtime.** The arm64 translator (`anathema-xlat`) and virtual machine (`anathema-rt`) in this repo belong to a separate, older [research track](#research-track-arm64-translation-the-original-approach) and are not used to boot.
 
 <p align="center">
-  <img src=".github/assets/recovery-language.png" alt="Apple recovery Language Chooser running on Anathema" width="760">
+  <img src=".github/assets/desktop-27-3.png" alt="A macOS 27.3 desktop with a Dock and a TextEdit window, running on Anathema in QEMU" width="760">
   <br>
-  <sub>Apple's recovery Language Chooser, drawn by the real WindowServer on Anathema (QEMU on a Ryzen PC).</sub>
+  <sub>The macOS 27.3 desktop on Anathema (QEMU on a Debian box, 2026-12-06): Dock, wallpaper and a TextEdit window. The menu bar is missing and the alert is the test disk, see below.</sub>
 </p>
 
 > [!WARNING]
@@ -39,18 +39,22 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 ## Where it stands
 
-<sub>Updated 2026-11-29.</sub>
+<sub>Updated 2026-12-06. The target moved from macOS 27.2.1 (26B131) to **27.3 (26C5056a, kernel `xnu-13432.61.2`)** on 2026-12-06.</sub>
 
-Most of what follows was tested in QEMU (UEFI, USB stick, SATA and NVMe disks). In QEMU, **WindowServer now starts and stays up**, and the recovery environment gets as far as its "connect a keyboard or mouse" setup screen. First tests on a real PC (AMD Ryzen) have started: there the kernel boots and launchd and most daemons start, but WindowServer did not. The new fixes have not been tried there, so **there is no installer screen on real hardware yet**.
+**What is true today:** on an emulated PC (QEMU with KVM, Intel Haswell), Anathema boots the macOS 27.3 kernel from a USB stick, the real launchd and WindowServer come up, `loginwindow` logs the test user in on its own, and a **macOS 27 desktop draws**: a wallpaper, the Dock, Finder and a TextEdit window. That is the first time a macOS 27 desktop has appeared on this project, and it is rough.
+
+**What is not true yet:** it is not a usable desktop, and **nothing from 27.3 has been tried on a real PC**. The last real-hardware test (a Ryzen 5 5500, on 27.2) got the kernel and most daemons up, but not WindowServer. The newer fixes have not been run there.
 
 | | QEMU | Real PC (Ryzen 5 5500) |
 | --- | :---: | :---: |
-| Own UEFI loader starts the macOS 27.2 kernel | ✅ | ✅ |
+| Own UEFI loader starts the macOS 27 kernel | ✅ 27.3 | ✅ 27.2 |
 | Our kext collection (storage, USB, APFS, ...) | ✅ | ✅ |
 | launchd, dyld and most of Apple's daemons | ✅ | ✅ |
 | Apple's recovery environment | ✅ | 🟡 |
 | WindowServer | ✅ | ❌ |
-| Setup screen ("connect a keyboard or mouse") | ✅ | ❌ |
+| `loginwindow` and automatic login | ✅ | ❌ |
+| Desktop: wallpaper, Dock, Finder | 🟡⁶ | ❌ |
+| Menu bar | ❌⁶ | ❌ |
 | Keyboard and mouse in recovery | ✅¹ | ❌ |
 | Recovery main menu | ✅¹ | ❌ |
 | Installer | ✅¹ | ❌ |
@@ -61,42 +65,55 @@ Most of what follows was tested in QEMU (UEFI, USB stick, SATA and NVMe disks). 
 | Wi-Fi, Bluetooth | ➖⁵ | ❌ |
 | AMD multi-core | ✅² | ❌ |
 
-<sub>✅ works · 🟡 partly · ❌ not yet · ➖ not possible there · ¹ needs boot-arg `dk=0x8001` (DriverKit HID) and the QEMU setup in [docs/notes-windowserver.md](docs/notes-windowserver.md), updates 22 to 24</sub>
+<sub>✅ works · 🟡 partly · ❌ not yet · ➖ not possible there · ¹ needs boot-arg `dk=0x8001` (DriverKit HID) and the QEMU setup in [docs/notes-windowserver.md](docs/notes-windowserver.md)</sub>
 
 ² 4 cores (`-smp 4`, EPYC-Rome) reach the Language Chooser once boot-arg `cpus=1` is removed. The kernel sees each core as its own package, which works but is not the real topology. Not tried on the Ryzen yet.
 
 ³ Apple's `AppleVirtIO` driver. Needed a loader patch: NECP dropped all traffic from programs without a network entitlement, and with our AMFI stand-in no program has one. Ping, HTTP and a TLS handshake with Apple's servers work from the recovery shell (address set by hand; DHCP not yet). [docs/notes-qemu-devices.md](docs/notes-qemu-devices.md)
 
-⁴ Apple's `AppleVirtIOSound` kext and CoreAudio plug-in. Tested on the macOS 27 userspace (no display yet): it shows up as "Apple Virtual Sound Device" and `afplay` plays through it. Not in the Tahoe recovery.
+⁴ Apple's `AppleVirtIOSound` kext and CoreAudio plug-in. Shows up as "Apple Virtual Sound Device" and `afplay` plays through it.
 
-⁵ Not possible in QEMU: it has no Wi-Fi device and no Bluetooth controller to emulate, and none of its graphics devices has a macOS GPU driver.
+⁵ Not possible in QEMU: it has no Wi-Fi device and no Bluetooth controller to emulate, and none of its graphics devices has a macOS GPU driver. Everything is drawn in software.
+
+⁶ The desktop is drawn by Apple's real WindowServer, Dock and Finder, but they are partly **recompiled** (see below), the menu bar window sits off screen, Dock icons take a minute or more each to load, and the wallpaper is a still image: the dynamic one needs a GPU and a network. The "disk you attached was not readable" alert in the screenshot is the VM's blank test disk.
 
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.
 
-> [!NOTE]
-> Reaching that setup screen takes more than what is on `main`: a QEMU-only workaround that unloads `bluetoothd`, and one WindowServer restart from a diagnostic script. These runs also used a loader built from a newer, uncommitted tree; a loader built from `main` alone has not completed this boot.
+### The macOS 27 userspace
+
+Apple ships no Intel build of macOS 27, so there is no ready-made x86_64 root to boot. We assemble one:
+
+* **x86_64 code that exists.** The Rosetta cryptex on a 27.3 Mac carries an x86_64 dyld shared cache for macOS 27. It is re-signed with 4 KiB pages, since x86 kernels reject 16 KiB pages. Every other file that still carries x86_64 code is thinned out of the 27.3 install.
+* **Tahoe stand-ins.** About 600 of 27's programs are arm64-only. Where possible the Tahoe (26.x) x86_64 build of the same program stands in, with imports 27 dropped marked weak.
+* **A static recompiler for what is left.** Where no x86_64 build exists at all (Dock, Finder, SystemUIServer, WallpaperAgent, WindowManager), a recompiler lifts the arm64e executable to x86_64 ahead of time and links it against a small runtime. The 27.3 desktop above runs on those. Bugs in this layer are what the current work is about (struct returns through `x8`, thread-local descriptors, floating-point structs).
+* **Patches for a PC.** A handful of cache and daemon patches stop things that trap on this VM: the app-sandbox, `tccd`, a few user-account updaters that wait forever on services that are not there.
+
+Everything that rebuilds this root reads Apple's files from the Mac running it. **The repo contains no Apple software.** This work lives on branches that have not landed on `main` yet: `m27-userspace` is pushed, the 27.3 port and the recompiler are still local. Notes are in `tools/m27/` on those branches.
 
 ### Open blockers
 
-* **WindowServer does not start on real hardware.** launchd's `posix_spawn` of WindowServer fails with errno 2 (`ENOENT`). The suspected cause is a mismatch: the macOS 27 kernel running with a userspace from a different build. This is not confirmed, and the QEMU fixes have not been tried on that PC.
-* **Keyboard and mouse need extra setup.** In QEMU they work with boot-arg `dk=0x8001` and reach the recovery main menu; not tried on real hardware yet.
+* **No menu bar.** Finder owns its menu windows, but WindowServer places the Menubar window at `y=-30` instead of `0`.
+* **Slow Dock.** Every icon request blocks for 50 to 70 seconds because the icon-services store is missing.
+* **Real hardware.** WindowServer did not start on the Ryzen test box on 27.2 (`posix_spawn` failed with `ENOENT`, suspected to be a userspace/kernel build mismatch, never confirmed). Nobody has tried 27.3 there yet.
+* **No GPU.** Software drawing only. The NVIDIA driver by NullMoth (RTX 20/30/40/50, separate noncommercial license) is being wired in for real hardware.
 
 ### Working
 
-* 🥾 **Own UEFI loader** (`crates/anathema-xboot`) starts the macOS 27.2 Intel kernel (`xnu-13432.41.4`, build 26B131) from a USB stick: memory map, device tree, boot args, patches, and the UEFI framebuffer for on-screen boot text.
+* 🥾 **Own UEFI loader** (`crates/anathema-xboot`) starts the macOS 27 Intel kernel (`xnu-13432.61.2` on 27.3, `xnu-13432.41.4` on 27.2) from a USB stick: memory map, device tree, boot args, patches, and the UEFI framebuffer for on-screen boot text.
 * 🧩 **Kext collection built by us** (`tools/kcbuild.py` and `crates/anathema-kc`): links Apple's Intel kexts from the Tahoe and macOS 27 KDKs into one block the kernel loads. Storage (AHCI, NVMe, USB mass storage), USB, ACPI, APFS/HFS+, tmpfs and filesystem compression.
 * 🍎 **Real userspace**: Apple's launchd, syslogd, bash, dyld and the real dyld shared cache run on the kernel. The commpage is mapped by a loader hook, and a stand-in Sandbox policy keeps launchd's service lookups working.
-* 🛟 **Apple's recovery environment** (the x86_64 BaseSystem, APFS) boots and stays up.
-* 🖥️ **WindowServer in QEMU** starts and stays up, with two loader patches and Apple's generic framebuffer driver (`IONDRVSupport`) in the kext collection.
+* 🛟 **Apple's recovery environment** (the x86_64 BaseSystem, APFS) boots and stays up, and is what installs the 27 root onto the test disk.
+* 🖥️ **WindowServer** starts and stays up in QEMU, with two loader patches and Apple's generic framebuffer driver (`IONDRVSupport`) in the kext collection.
+* 🪪 **Code signing**: a kernel patch makes every process look signed, so containers and TCC work. AMFI is a stand-in.
 * 🧠 **CPUs**: Intel (Haswell to Cascade Lake in QEMU) and AMD (the loader detects it and patches CPU identification and timing; 4 cores in QEMU without `cpus=1`, one core on the real PC for now).
 * 💾 A `tools/` kit to build a GPT USB image: ESP with the loader, kernel and kexts, plus a root partition.
 
 ### In progress
 
-* **macOS 27 userspace (not just the kernel).** Apple ships no Intel macOS 27, so this root is assembled from the x86_64 libraries macOS 27 carries for Rosetta, with Tahoe builds filling in the Apple-silicon-only programs. In QEMU it boots on 4 cores; WindowServer and loginwindow run, and network and sound work. Our software display driver loads, but nothing is drawn yet: loginwindow cannot read the display state and opens no window. Work is on the `m27-userspace` and `m27-rift-pc` branches.
-* **Graphics and the installer window.** The NVIDIA GPU driver by NullMoth (RTX 20/30/40/50, separate noncommercial license) is being wired in; WindowServer and the installer need it on real hardware.
-* **USB keyboard and mouse** in the recovery environment: working in QEMU with boot-arg `dk=0x8001`, not tried on real hardware yet.
+* **The menu bar and a faster Dock**, then a normal-looking desktop.
+* **Moving more of the root off Tahoe stand-ins** onto native 27 binaries and recompiled ones.
+* **Getting the 27.3 userspace work onto `main`.**
 * **Real hardware tests** (`crates/anathema-setup` builds the `anathema-xboot` USB stick ESP on Windows).
 
 ## How it works
@@ -109,10 +126,11 @@ UEFI firmware -> anathema-xboot (loader) -> macOS 27 Intel kernel
               commpage, sandbox,          storage, USB, APFS, ...
               amfi, runtime services            |
                                                 v
-                                   Apple's launchd, dyld, recovery
+                              Apple's launchd, dyld, WindowServer,
+                              loginwindow, Dock, Finder
 ```
 
-The loader gives the kernel what a Mac's firmware normally would (a fake EFI environment and kernel-collection header), applies a short list of byte patches for things the Intel kernel expects from Apple hardware, and adds small stand-ins in code space for pieces we can't run (trust cache, AMFI, sandbox). `TODO.md` lists what each stand-in should become.
+The loader gives the kernel what a Mac's firmware normally would (a fake EFI environment and kernel-collection header), applies a short list of byte patches for things the Intel kernel expects from Apple hardware (every address is specific to one kernel build, so the 27.3 move meant re-finding them), and adds small stand-ins in code space for pieces we can't run (trust cache, AMFI, sandbox). `TODO.md` lists what each stand-in should become.
 
 ## Build and test
 
@@ -125,7 +143,7 @@ cargo build --release -p anathema-xboot --target x86_64-unknown-uefi
 cargo test --workspace --exclude anathema-boot
 ```
 
-The unit tests need no Apple software. A few tests that need a real KDK or the network are marked `#[ignore]`.
+The unit tests need no Apple software. A few tests that need a real KDK or the network are marked `#[ignore]`. Building the 27.3 root and stick is not a one-liner yet; see `tools/m27/` on the branches above.
 
 ## Try it / help
 
