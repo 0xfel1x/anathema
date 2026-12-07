@@ -22,7 +22,7 @@ and is recompiled or patched locally.
 - **m27aot** (`AOT_DIR`, default `tools/m27/aot` in this repo), the arm64e -> x86_64 recompiler with
   the 27.3 runtime fixes (sret, TLV, typed send, HFA, indirect sret).
 - **A QEMU/KVM host** (`DEB`, default `debian-lan`, work dir `DEBDIR`, ~70 GB): qemu-system-x86_64, OVMF, socat,
-  pnmtopng, zstd. It also needs the install helper (`~/m27/stick_inst.img` + `ws_inst.img`, see Gaps).
+  pnmtopng, zstd. It also needs the install helper (`~/m27/stick_inst.img` from `mk_helper_stick.sh` + `ws_inst.img` from `mk_helper_mac.sh`, see Gaps).
 
 ## Getting Apple's installers (`fetch_apple.py`)
 
@@ -107,8 +107,17 @@ million. It's the replacement for step 20 once the caches come from installer me
   installer's update zip, `AssetData/payloadv2/basesystem_patches`) plus 15 anathema edits from `tools/patchroot2.sh`
   (the boot hook that runs MiB 0 of the install disk, a pmset stub, `_Conclave` stripped from two plists). The stock
   part is rebuilt from Apple's media by `debian/mk_helper.sh` (`anathema-media basesystem-extract`). The edits sit in
-  APFS and there is no Linux APFS writer, so a Linux-built helper can't run inst.sh yet; on a Mac `patchroot2.sh`
-  applies them. Step 80 depends on it, and fix273b copies its dslocal system users and
+  APFS and there is no Linux APFS writer, so a Linux-built helper can't run inst.sh yet; on a Mac `mk_helper_mac.sh`
+  (or `patchroot2.sh`) applies them. Step 80 depends on it, and fix273b copies its dslocal system users and
   groups into the target, because the host can't read 27's template dslocal without root.
+  `ws_inst.img` comes from `mk_helper_mac.sh`. The boot stick for it, `stick_inst.img`, comes from
+  `mk_helper_stick.sh OUT.img WS_INST.img` (or a BOOT_UUID instead of the disk; it reads the UUID of the helper's
+  role-1 volume with `apfs_uuid.py`). It is a Tahoe-era boot: the 26B131 (27.2.1) kernel, a kext collection of 25G342
+  and 26B131 kexts, and the loader and xcp blobs of older commits that the script pins and takes with `git archive`
+  (not the 27.3 ones in the working tree). It needs the KDKs 26B131, 25G342 and 26C5056a under `$KDK_DIR`; 26B131
+  is not pinned in `anathema-media`, the script's header says where to get it. Against the stick the helper was proven
+  on: xkernel, xkc.bin and xcp*.bin are byte-identical, BOOTX64.EFI differs in 14 bytes (build timestamp), xmark.bin
+  has 33 of its 34 entries (the `__HIB` #GP trampoline hook is left out), xklog.bin is not made because the loader
+  doesn't read it. Booted in QEMU with ws_inst.img the Tahoe recovery comes up to the diag hook (`hook: up`).
 - 611 arm-only executables have no stand-in and are dropped (see `../dropped_toplevel_apps.txt`), so most
   /System/Applications apps don't run.

@@ -61,10 +61,11 @@ ready-made image.
 0. One-time setup. Put the KDKs under `$WORK/kdk/k_<build>/kdk_files`. Build the install helper from your own Tahoe
    26.7.3 (25G342) installer: `pipeline/mk_helper_mac.sh ws_inst.img` on the Mac (it applies the anathema edits
    that `pipeline/debian/mk_helper.sh` can't, since Linux has no APFS writer), then copy `ws_inst.img` into
-   `$DEBM27` on the QEMU box. It also needs `stick_inst.img`, the boot stick for that helper (Anathema's loader with
-   the Tahoe 25G342 kernel). **There is no script for it in the repo yet**, so right now only machines that already
-   have one can run step 80. That is the next fix. `pipeline/README.md` has the details and the full list of
-   settings.
+   `$DEBM27` on the QEMU box. It also needs `stick_inst.img`, the boot stick for that helper: `pipeline/mk_helper_stick.sh
+   stick_inst.img ws_inst.img` builds it (it reads the helper's boot UUID from `ws_inst.img`) and needs the KDKs
+   26B131 and 26C5056a besides 25G342 under `$WORK/kdk`. Copy it to `$DEBM27` next to `ws_inst.img`. Booted in QEMU
+   with the helper, it reaches the helper's boot hook; the full step 80 run with the new stick has not been done.
+   `pipeline/README.md` has the details and the full list of settings.
 1. `tools/m27/r273/pipeline/run.sh` builds the target and its boot files (steps 00-90, several hours). At the end
    it prints the account name and password it generated for you. They are also in `$WORK/credentials`.
 2. `usb/build_stick.sh` turns the target into the stick image. It runs the fix-usb pass in a QEMU VM, then
