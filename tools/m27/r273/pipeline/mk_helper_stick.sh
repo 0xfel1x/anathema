@@ -9,7 +9,7 @@
 #            (only the kernel, to port the xmark blob back to the 26B131 kernel), all under $KDK_DIR/k_<build>/kdk_files.
 #            KDK 26B131 is not pinned in anathema-media: download Kernel_Debug_Kit_27.2.1_build_26B131.dmg
 #            (https://github.com/dortania/KdkSupportPkg/releases/tag/26B131, 1251401698 bytes) and run
-#            `target/release/anathema-media kdk extract <dmg> $KDK_DIR/k_26B131`.
+#            `target/release/anathema-media kdk extract <dmg> $KDK_DIR/k_26B131/kdk_files`.
 #   output : OUT.img (200 MiB FAT32 superfloppy: EFI/BOOT/BOOTX64.EFI and anathema/{xkernel,xkc.bin,xcp*.bin,xmark.bin,
 #            xargs.txt,xpatch-amd}); the pieces are kept in $WORK/helper_stick/.
 # The helper is a Tahoe-era boot, so its loader, xcp blobs, kext roots and kcbuild are not the 27.3 ones in the

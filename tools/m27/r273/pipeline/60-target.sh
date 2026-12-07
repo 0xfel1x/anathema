@@ -7,6 +7,7 @@ set -euo pipefail
 [ -s "$WORK/payload.tar" ] || die "run 50-payload.sh first"
 SIZE=36507222016   # same as the hand-built target: room for the 28 GB root plus a few GB
 B=$WORK/blank; mkdir -p "$B"
+ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEB" true || die "QEMU host $DEB is not reachable over ssh (set DEB)"
 if ssh "$DEB" "test -e $DEBDIR/$NAME.target.qcow2" && [ "${FORCE:-}" != 1 ]; then
 	die "$DEBDIR/$NAME.target.qcow2 exists on $DEB (FORCE=1 to replace it)"
 fi

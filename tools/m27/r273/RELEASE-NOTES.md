@@ -51,8 +51,11 @@ Known issues:
 - **Apple's installers**, fetched by `fetch_apple.py` from Apple's own servers. It shows you Apple's license and
   downloads only after you type `AGREE`. Note: 27.3 is a beta, so its license is Apple's pre-release seed agreement
   (confidential beta software). Read it.
-- **KDKs** 26C5056a and 25G342. You download these yourself from the dortania mirror. The pipeline pins each one by
-  build, size and sha256, and they are never redistributed.
+- **KDKs** 26C5056a and 25G342, and 26B131 for the install helper's boot stick. They come from the dortania
+  mirror and are never redistributed. `anathema-media kdk fetch 26C5056a` (and `25G342`) downloads and checks the
+  pinned ones. 26B131 isn't pinned yet: download `Kernel_Debug_Kit_27.2.1_build_26B131.dmg` from dortania's
+  KdkSupportPkg release `26B131` yourself.
+- **About 100 GB free** on the Mac: the Tahoe installer (18 GB), the KDKs (4 GB), and about 42 GB for the build.
 - **A USB stick of 64 GB or more** (the image is about 36.5 GB, written 1:1), and an internal disk of 64 GB or more
   to install onto.
 
@@ -64,7 +67,10 @@ ready-made image.
 Get the code with a full `git clone -b m27-273 https://github.com/summythq/anathema` (not a shallow clone or a zip
 download: `mk_helper_stick.sh` reads older commits from the git history).
 
-0. One-time setup. Put the KDKs under `$WORK/kdk/k_<build>/kdk_files`. Build the install helper from your own Tahoe
+0. One-time setup. Build the media tool: `cargo build --release -p anathema-media` (it lands in
+   `target/release/anathema-media`). Put each KDK under `$WORK/kdk/k_<build>/kdk_files`, for example
+   `target/release/anathema-media kdk extract 26B131.dmg $WORK/kdk/k_26B131/kdk_files` (extract writes `System/`
+   straight into the directory you give it, so name the `kdk_files` level). Build the install helper from your own Tahoe
    26.7.3 (25G342) installer: `pipeline/mk_helper_mac.sh ws_inst.img` on the Mac (it applies the anathema edits
    that `pipeline/debian/mk_helper.sh` can't, since Linux has no APFS writer), then copy `ws_inst.img` into
    `$DEBM27` on the QEMU box. It also needs `stick_inst.img`, the boot stick for that helper: `pipeline/mk_helper_stick.sh
