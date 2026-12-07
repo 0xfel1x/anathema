@@ -14,6 +14,6 @@ xcrun --show-sdk-path >/dev/null 2>&1 || die "no macOS SDK (install Xcode or the
 for k in k_26C5056a k_25G342; do [ -d "$KDK_DIR/$k/kdk_files/System/Library/Extensions" ] || die "missing KDK $KDK_DIR/$k"; done
 avail=$(df -k "$WORK" | awk 'NR==2{print int($4/1048576)}')
 [ "$avail" -ge 30 ] || die "only $avail GB free under $WORK (needs ~30, or ~50 when TAHOE is a .pkg or URL)"
-ssh -o BatchMode=yes "$DEB" "command -v qemu-system-x86_64 socat pnmtopng zstd >/dev/null && test -f /usr/share/OVMF/OVMF_CODE_4M.fd && mkdir -p $DEBDIR && test -f \$HOME/m27/ws_inst.img && test -f \$HOME/m27/stick_inst.img && df -BG --output=avail $DEBDIR | tail -1" \
-	|| die "QEMU host $DEB isn't ready (qemu, socat, pnmtopng, zstd, OVMF, the install helper images in ~/m27)"
+ssh -o BatchMode=yes "$DEB" "command -v qemu-system-x86_64 socat pnmtopng zstd >/dev/null && test -f /usr/share/OVMF/OVMF_CODE_4M.fd && mkdir -p $DEBDIR && test -f $DEBM27/ws_inst.img && test -f $DEBM27/stick_inst.img && df -BG --output=avail $DEBDIR | tail -1" \
+	|| die "QEMU host $DEB isn't ready (qemu, socat, pnmtopng, zstd, OVMF, the install helper images in $DEBM27)"
 log "preflight ok: $B, work $WORK ($avail GB free), QEMU host $DEB:$DEBDIR"

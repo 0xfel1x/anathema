@@ -4,7 +4,7 @@
 set -euo pipefail
 . "$(dirname "$0")/config.sh"
 log "install: booting the helper on $DEB (waits for 'inst: DONE')"
-ssh "$DEB" "cd $DEBDIR && ./vm.sh inst $NAME" | tee "$WORK/80-install.out"
+ssh "$DEB" "cd $DEBDIR && HELPER=$DEBM27 ./vm.sh inst $NAME" | tee "$WORK/80-install.out"
 grep -q '^inst: done' "$WORK/80-install.out" || die "install did not finish (see $DEBDIR/$NAME-inst.log on $DEB)"
 ssh "$DEB" "grep -a '^apply: ' $DEBDIR/$NAME-inst.log | tr -d '\\r'" > "$WORK/80-apply.log"
 grep -q '^apply: apply done' "$WORK/80-apply.log" || die "apply.sh did not finish (see $WORK/80-apply.log)"
