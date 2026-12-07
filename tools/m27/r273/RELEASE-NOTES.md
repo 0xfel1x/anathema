@@ -58,6 +58,9 @@ ready-made image.
 
 ## How
 
+Get the code with a full `git clone -b m27-273 https://github.com/summythq/anathema` (not a shallow clone or a zip
+download: `mk_helper_stick.sh` reads older commits from the git history).
+
 0. One-time setup. Put the KDKs under `$WORK/kdk/k_<build>/kdk_files`. Build the install helper from your own Tahoe
    26.7.3 (25G342) installer: `pipeline/mk_helper_mac.sh ws_inst.img` on the Mac (it applies the anathema edits
    that `pipeline/debian/mk_helper.sh` can't, since Linux has no APFS writer), then copy `ws_inst.img` into
