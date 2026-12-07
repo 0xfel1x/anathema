@@ -113,7 +113,7 @@ million. It's the replacement for step 20 once the caches come from installer me
   `ws_inst.img` comes from `mk_helper_mac.sh`. The boot stick for it, `stick_inst.img`, comes from
   `mk_helper_stick.sh OUT.img WS_INST.img` (or a BOOT_UUID instead of the disk; it reads the UUID of the helper's
   role-1 volume with `apfs_uuid.py`). It is a Tahoe-era boot: the 26B131 (27.2.1) kernel, a kext collection of 25G342
-  and 26B131 kexts, and the loader and xcp blobs of older commits that the script pins and takes with `git archive`
+  and 26B131 kexts, the loader of an older commit that the script pins and takes with `git archive`, and the Tahoe-era xcp blobs kept in `pipeline/helper_xcp`
   (not the 27.3 ones in the working tree). It needs the KDKs 26B131, 25G342 and 26C5056a under `$KDK_DIR`; 26B131
   is not pinned in `anathema-media`, the script's header says where to get it. Against the stick the helper was proven
   on: xkernel, xkc.bin and xcp*.bin are byte-identical, BOOTX64.EFI differs in 14 bytes (build timestamp), xmark.bin

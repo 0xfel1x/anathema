@@ -14,7 +14,7 @@
 #            xargs.txt,xpatch-amd}); the pieces are kept in $WORK/helper_stick/.
 # The helper is a Tahoe-era boot, so its loader, xcp blobs, kext roots and kcbuild are not the 27.3 ones in the
 # working tree. They are taken from pinned commits (git archive, the working tree is not read for them), see
-# LOADER_REV, XCP_REV and XMARK_REV below; a clone without those commits (a shallow one) is refused.
+# LOADER_REV and XMARK_REV below (the xcp blobs are kept in pipeline/helper_xcp); a clone without those commits (a shallow one) is refused.
 # What each file is (md5 against the stick the helper was proven on, `ssh debian-lan` ~/m27/stick_inst.img):
 #   xkernel      the unmodified 26B131 KDK kernel                                         same
 #   xkc.bin      kcbuild: 26B131 kernel, 25G342 then 26B131 Extensions, six entitlement-shim overrides, kc-roots at
@@ -22,7 +22,7 @@
 #                AnathemaAccel, no HID undefer, no IONDRV timing patch                     same
 #   BOOTX64.EFI  anathema-xboot at LOADER_REV                                             same except 14 bytes (PE
 #                timestamp, PDB GUID), so its md5 differs on every build
-#   xcp,xcp2,xcp3.bin  crates/anathema-setup/assets at XCP_REV                            same
+#   xcp,xcp2,xcp3.bin  pipeline/helper_xcp (from commit 93225d5)        same
 #   xmark.bin    xmark-273.bin ported back from the 26C5056a to the 26B131 kernel (xmark-port.py), the 27.3-only AMFI
 #                entry dropped. The original also has the entry at site 0x102550 (the #GP trampoline hook of __HIB,
 #                documented in xmark-drop.py as the cause of a user #GP hang on 27.3 and not needed here)   33 of its 34 entries
@@ -36,7 +36,6 @@ OUT=${1:-}; ARG2=${2:-}
 [ -n "$OUT" ] && [ -n "$ARG2" ] || die "usage: mk_helper_stick.sh OUT.img BOOT_UUID | WS_INST.img"
 
 LOADER_REV=b566604   # the Tahoe-era loader (reproduces the helper stick's BOOTX64.EFI), plus tools/kcbuild.py and tools/kc-roots.txt
-XCP_REV=93225d5      # crates/anathema-setup/assets/xcp.bin, xcp2.bin, xcp3.bin (e5843931, 5bda4cb3, 668da179)
 XMARK_REV=5008b4c    # tools/m27/debian/xmark-273.bin (the 27.3 blob that is ported back below)
 S=$WORK/helper_stick
 KDKH=$KDK_DIR/k_26B131/kdk_files/System/Library
@@ -64,7 +63,7 @@ done
 for f in "$REPO/tools/m27/debian/xmark-port.py" "$P/gen_kext_overrides.py" "$P/apfs_uuid.py"; do [ -f "$f" ] || die "missing repo file $f"; done
 command -v xcrun >/dev/null || die "xcode command line tools needed (hdiutil, cargo toolchain)"
 case " $(cd "$REPO" && rustup target list --installed 2>/dev/null | tr '\n' ' ') " in *" x86_64-unknown-uefi "*) ;; *) die "rust target missing: rustup target add x86_64-unknown-uefi";; esac
-for r in $LOADER_REV $XCP_REV $XMARK_REV; do
+for r in $LOADER_REV $XMARK_REV; do
   git -C "$REPO" cat-file -e "$r^{commit}" 2>/dev/null || die "commit $r is not in this clone (a shallow clone? git fetch --unshallow)"
 done
 if [ -f "$ARG2" ]; then
@@ -80,11 +79,11 @@ log "boot-uuid $BOOT_UUID"
 rm -rf "$S"; mkdir -p "$S"
 
 # ---- the pinned sources
-log "pinned sources ($LOADER_REV, $XCP_REV, $XMARK_REV)"
+log "pinned sources ($LOADER_REV, $XMARK_REV)"
 mkdir -p "$S/src" "$S/assets"
 git -C "$REPO" archive "$LOADER_REV" Cargo.toml Cargo.lock rust-toolchain.toml crates tools/kcbuild.py tools/kc-roots.txt | tar -x -C "$S/src"
 for f in xcp.bin xcp2.bin xcp3.bin; do
-  git -C "$REPO" show "$XCP_REV:crates/anathema-setup/assets/$f" >"$S/assets/$f" || die "$f is not in commit $XCP_REV"
+  cp "$P/helper_xcp/$f" "$S/assets/$f" || die "missing $P/helper_xcp/$f"
 done
 git -C "$REPO" show "$XMARK_REV:tools/m27/debian/xmark-273.bin" >"$S/assets/xmark-273.bin" || die "xmark-273.bin is not in commit $XMARK_REV"
 
