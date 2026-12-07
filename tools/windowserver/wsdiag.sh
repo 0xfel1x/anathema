@@ -75,7 +75,7 @@ $L print system/com.anathema.wsdiag.t3 2>&1 | /usr/bin/grep -E 'state|last exit|
 /usr/bin/head -3 /tmp/wsdiag.t3 2>&1
 $L remove com.anathema.wsdiag.t3 2>&1 | /usr/bin/head -1
 
-# T4: kickstart the real job again (timing check; tools/startws.sh does this after 45 s)
+# T4: kickstart the real job again (timing check; tools/windowserver/startws.sh does this after 45 s)
 echo "wsdiag: T4 kickstart the real job"
 $L kickstart -k system/com.apple.WindowServer 2>&1 | /usr/bin/head -3
 /bin/sleep 10

@@ -10,7 +10,7 @@ Anathema boots macOS 27 on PCs with its own loader. Come say hi in the Discord f
 
 ## Working on the code
 - `crates/anathema-xboot` is the UEFI loader that starts the kernel. `tools/` has the scripts that build the kext collection, the root image and the test disks (see [tools/README.md](tools/README.md)).
-- Test in an emulator first (QEMU). See `tools/xrun.sh` and `tools/rundisk.sh`. A boot takes several minutes in the emulator, so run several at once.
+- Test in an emulator first (QEMU). See `tools/qemu/xrun.sh` and `tools/qemu/rundisk.sh`. A boot takes several minutes in the emulator, so run several at once.
 - Keep changes small and focused, one idea per pull request.
 - Commit messages: short and lowercase, for example `xboot: fix tsc ratio on zen`.
 - Please don't add Apple binaries or keys to the repo. The build tools fetch what they need.
