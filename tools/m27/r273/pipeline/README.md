@@ -9,7 +9,7 @@ and is recompiled or patched locally.
 
 - **This Mac:** Apple Silicon, macOS 27.3 (26C5056a) exactly, with Rosetta installed. The 27.3 system, its data
   template and the Rosetta x86_64 dyld cache are the source of the root. The 8 arm64e-only desktop binaries are
-  recompiled from it. Needs Xcode (clang, ld, codesign, SDK), Rust (cargo, rustup with `x86_64-unknown-uefi`),
+  recompiled from it. Needs Xcode (clang, ld, codesign, SDK), Rust >= 1.88 from rustup, not a distro package (cargo, `x86_64-unknown-uefi` target),
   python3, zstd.
 - **Tahoe 26.7.3 (25G342) installer** (`TAHOE=`): `apple` (fetched from Apple's software update catalog by
   `fetch_apple.py`, see below), `Install macOS Tahoe.app`, its `InstallAssistant.pkg`, the `SharedSupport.dmg`, or
@@ -70,7 +70,10 @@ the backup copies. Inventory sections 2 (KEEP rows), 3 (cache) and 4 (stick) map
 A target built only by this pipeline (`pipe273`, user `m27user`, fresh credentials) installs cleanly (`apply done`,
 every patched cache at full size) and boots in QEMU from the pipeline's own stick to the desktop: Dock and the
 Electric Blue wallpaper at ~9 min, stable through 13 min, no panics. Finder isn't checked separately: the public
-build has no diag daemon, so only its Dock icon shows. The menu bar is still parked (MenuBarAgent work is separate).
+build has no diag daemon, so only its Dock icon shows. The menu bar is still parked (MenuBarAgent work is separate). A second boot of the same target, from a stick rebuilt with the
+sorted `kcbuild.py` walk and the Apple-lib-free AnathemaAccel, also reaches the desktop. That time the wallpaper was
+27's default (Golden Gate) instead of Electric Blue: the recompiled WallpaperAgent is known to lose that race
+sometimes (only a memory-watermark notice in the serial log, no crash).
 
 ## Reproduction checks (2026-12-06, this Mac 26C5056a)
 
@@ -89,12 +92,23 @@ build has no diag daemon, so only its Dock icon shows. The menu bar is still par
 - m27aot builds: deterministic, but built with the current m27-aot tree, which is newer than the builds on the
   working target (lift.rs / aot_rt.c changed at 20:57 for the indirect-call sret fix).
 
+## Off-Mac pieces
+
+`exports_portable.py` reads export tries with only the Python stdlib: `cache` (a dyld shared cache with its subcaches),
+`macho` (files or a NUL list), `scan` (finds x86_64 Mach-Os). Against step 20's Mac-tool lists: arm64e cache identical
+except 24 x86-only names that `dyld_info` took from the wrong slice, plus 1,416 re-exports the Mac path drops; Tahoe
+stand-ins identical (+4 trie-only); disk identical to live `nm` on the same files. The union differs from
+`exports_all.txt` by 645 symtab-only names of a cache bundle (GLEngine) and 278 trie-only Swift/ObjC names, out of 4.7
+million. It's the replacement for step 20 once the caches come from installer media instead of this Mac.
+
 ## Gaps (not reproducible from user inputs yet)
 
-- **Install helper** (`~/m27/stick_inst.img` + `ws_inst.img`): a Tahoe-based root, booted by an older anathema
-  loader, that untars onto APFS and runs `dscl`/`plutil`/`defaults`. It's Apple bits of unknown provenance, so it
-  should be rebuilt from the user's Tahoe installer (BaseSystem + the KDK 25G342 kernel) or replaced by populating
-  the APFS image on the Mac with `sudo`. Step 80 depends on it, and fix273b copies its dslocal system users and
+- **Install helper** (`~/m27/stick_inst.img` + `ws_inst.img`): Apple's stock x86_64 BaseSystem of 25G342 (from the
+  installer's update zip, `AssetData/payloadv2/basesystem_patches`) plus 15 anathema edits from `tools/patchroot2.sh`
+  (the boot hook that runs MiB 0 of the install disk, a pmset stub, `_Conclave` stripped from two plists). The stock
+  part is rebuilt from Apple's media by `debian/mk_helper.sh` (`anathema-media basesystem-extract`). The edits sit in
+  APFS and there is no Linux APFS writer, so a Linux-built helper can't run inst.sh yet; on a Mac `patchroot2.sh`
+  applies them. Step 80 depends on it, and fix273b copies its dslocal system users and
   groups into the target, because the host can't read 27's template dslocal without root.
 - The m27-aot tree's runtime fixes are uncommitted in the xboot-m27 checkout.
 - 611 arm-only executables have no stand-in and are dropped (see `../dropped_toplevel_apps.txt`), so most
