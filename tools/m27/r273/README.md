@@ -243,3 +243,32 @@ left alone.
   menu windows. b273zs (fix273wp): Finder becomes frontmost and ControlCenter creates its .menuBar client, but the
   WindowServer Menubar window stays at y=-30 (y=0 on a host Mac). b273zt (fix273wq) checks menubar autohide via
   SLSGetMenuBarAutohideEnabled as the console user and turns it off.
+- b273zu..b273zz (fix273wt..ww): the menubar stays hidden because 27.x turns on the MenuBarQFA feature, so
+  WindowServer reveals the Menubar window only once MenuBarAgent registers (entitlement
+  com.apple.private.skylight.menubaragent) and publishes bars. MenuBarAgent is arm64e-only on the host and was
+  among the dropped executables (fix273wu found no binary to swap); fix273wv adds it recompiled. It then
+  SIGSEGVs at startup. excwatch (fix273ww) traced it to an indirect `blr` to an x86 C function that returns a
+  struct through `add x8, sp, #..`. aot fix: lift.rs `sret_indirect` (x8 set from sp/fp just before the blr) calls
+  rt `aot_icall_sret`, which shifts x0..x6 up and passes x8 as the x86 hidden result pointer, except for Swift
+  callees (dladdr name), which keep the indirect result in rax.
+- b2740a (fix273wx): MenuBarAgent gets past that and dies in QuartzCore `CAContentIntersectorGetTopLevelRect`,
+  which it gets by dlsym and calls through a pointer. On arm a CGRect comes back in d0..d3; on x86 the caller
+  passes a hidden sret pointer in rdi. aot fix: the bridge emits a table of every known C signature (CSIGS +
+  csig_db, `aot_icsig_names`/`aot_icsig_cc`), and `aot_icall`/`aot_icall_sret` look an external target up by its
+  dladdr name (one dladdr per target, cached) and marshal it with `aot_call_csig`. Added
+  CAContentIntersectorGetTopLevelRect `R^v` and CAContentIntersectorIntersectsLayer `C^vR^vf`.
+- b2740b..f, hi-res and lock screen. `run.sh` takes `VGA=...`, and with `-device VGA,xres=2560,yres=1600,vgamem_mb=64,
+  edid=on` OVMF 2025.02 sets a 2560x1600 GOP mode, which macOS keeps. fix273wy restores the Golden Gate Index.plist
+  and turns autologin off. Typing the password into loginwindow (monitor sendkey) hangs the login, so desktop
+  shots need autologin (fix273xa/xc turn it back on). The lock screen wallpaper is LoginUIKit reading
+  `/var/db/Wallpapers/<user GeneratedUID>/Wallpaper.png` + `Metadata.plist`. In a real install wallpaperexportd
+  writes these; in the VM nothing does, so the login screen falls back to a grey gradient. fix273xb copies the
+  Golden Gate default still with a Metadata.plist carrying `BuildVersion` 26C5056a and `ImageFormatVersion` 1,
+  and the lock screen draws it. fix273wz's copy from a 26A5388g cache had neither and was ignored; which of the
+  two keys matters is untested. The debian host hard-rebooted once during b2740b, with nothing in the journal.
+- b2740e (fix273xa, MenuBarAgent with the csig lookup): next crash is in its own Swift `@objc setTransform:` thunk.
+  A lifted->lifted objc send of an untyped-stub IMP went through call_typed and aot_enter, so the CATransform3D
+  that arm passes by reference in x2 arrived as NULL. aot fix: aot_msgsend calls any IMP of this image
+  (arm entry, typed stub or plain stub) directly with the arm state, for every plan kind. It also saves
+  x0..x8/v0..v7 across class_getMethodImplementation, which can run +initialize/+resolveInstanceMethod: lifted
+  code on the same cpu_t. fix273xc carries that build. The aot changes are uncommitted in the m27-aot tree.
