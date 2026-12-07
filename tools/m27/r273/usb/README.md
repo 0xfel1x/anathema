@@ -32,10 +32,10 @@ the agent only relaunches the app (once) if it died before the install began.
 ## Flow
 
 1. pipeline install in the VM (`pipeline/80-install.sh`) produces the target disk image
-2. fix-usb pass: `fix-usb/build.sh` writes `fix-usb/out/fix-usb.img`, applied like the other `fixNNN` passes
-   (fix.sh + pay.tar; `pay/apply.sh` installs the app, scripts, plist and marker)
-3. `make_stick.sh --boot-uuid <uuid> [--loader-dir pipeline stick dir] [--add-esp] target.qcow2` makes a raw stick image
-   (uuid is in `$WORK/target_uuid`; loader dir defaults to `$M27_STICK_DIR` or `./stick`)
+2. `fix-usb/build.sh` writes `fix-usb/out/fix-usb.img` (installer app, scripts, plist, marker; `pay/apply.sh`)
+3. `build_stick.sh --target <pipeline target.qcow2> --loader-dir <pipeline stick dir> --boot-uuid <uuid>
+   --fix-vm-stick <helper stick.img> --fix-vm-root <helper root.img>` runs the fix pass on an overlay of the target in
+   the pipeline's helper VM, then `make_stick.sh`, and leaves `stick-out/stick.img` (uuid is in `$WORK/target_uuid`)
 4. `sudo write_stick.sh stick.img /dev/sdX --model "<model>" --size-gb <N>` (refuses unless the device is a USB
    disk with that model and size, not sda/sdb/sdc, nothing mounted; you type the device name to confirm)
 5. boot the PC from the stick; the installer app appears; pick the internal disk; restart without the stick
