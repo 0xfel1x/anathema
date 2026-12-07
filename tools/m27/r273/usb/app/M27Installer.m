@@ -342,7 +342,25 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold, NSColor *color) 
   [_log scrollRangeToVisible:NSMakeRange(_log.string.length, 0)];
 }
 
-- (void)appendOutput:(NSString *)s {
+- (void)appendOutput:(NSString *)chunk {
+  // show whole lines only, and hide the harmless "dyld[N]: open() failed due to 2" noise
+  // every child process prints on this system (the full log file on disk keeps it)
+  static NSMutableString *partial;
+  static NSRegularExpression *noise;
+  if (!partial) partial = [NSMutableString string];
+  if (!noise) noise = [NSRegularExpression regularExpressionWithPattern:@"^dyld\\[[0-9]+\\]: open\\(\\) failed due to 2$" options:0 error:nil];
+  [partial appendString:chunk];
+  NSRange nl = [partial rangeOfString:@"\n" options:NSBackwardsSearch];
+  if (nl.location == NSNotFound) return;
+  NSString *whole = [partial substringToIndex:NSMaxRange(nl)];
+  [partial deleteCharactersInRange:NSMakeRange(0, NSMaxRange(nl))];
+  NSMutableString *s = [NSMutableString string];
+  for (NSString *line in [whole componentsSeparatedByString:@"\n"]) {
+    if (!line.length) continue;
+    if ([noise firstMatchInString:line options:0 range:NSMakeRange(0, line.length)]) continue;
+    [s appendFormat:@"%@\n", line];
+  }
+  if (!s.length) return;
   [self appendLog:s];
   [_tail appendString:s];
   if (_tail.length > 4000) [_tail deleteCharactersInRange:NSMakeRange(0, _tail.length - 4000)];
