@@ -51,7 +51,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 | Our kext collection (storage, USB, APFS, ...) | ✅ | ✅ | ✅⁸ |
 | launchd, dyld and most of Apple's daemons | ✅ | ✅ | ✅⁸ |
 | Apple's recovery environment | ✅ | 🟡 | ✅⁸ |
-| WindowServer | ✅ | ❌ | ❌ |
+| WindowServer | ✅ | ❌ | ✅⁸ |
 | `loginwindow` and automatic login | ✅ | ❌ | ❌ |
 | Desktop: wallpaper, Dock, Finder | 🟡⁶ | ❌ | ❌ |
 | Menu bar | ❌⁶ | ❌ | ❌ |
