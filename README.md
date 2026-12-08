@@ -43,7 +43,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 **What is true today:** on an emulated PC (QEMU with KVM, Intel Haswell), Anathema boots the macOS 27.3 kernel from a USB stick, the real launchd and WindowServer come up, `loginwindow` logs the test user in on its own, and a **macOS 27 desktop draws**: a wallpaper, the Dock, Finder and a TextEdit window. That is the first time a macOS 27 desktop has appeared on this project, and it is rough.
 
-**What is not true yet:** it is not a usable desktop, and **nothing from 27.3 has been tried on a real PC**. The last real-hardware test (a Ryzen 5 5500, on 27.2) got the kernel and most daemons up, but not WindowServer. The newer fixes have not been run there. An Intel PC (i5-9500T) starts the 27.2 kernel, with no root system tried on it yet.
+**What is not true yet:** it is not a usable desktop, and **nothing from 27.3 has been tried on a real PC**. The last real-hardware test (a Ryzen 5 5500, on 27.2) got the kernel and most daemons up, but not WindowServer. The newer fixes have not been run there. An Intel PC, an HP ProDesk 400 G5 with an i5-9500T ([0xfel1x](https://github.com/0xfel1x)), runs the Tahoe recovery on the 27.2 kernel from a USB stick, with keyboard, mouse, Ethernet and all six cores.
 
 | | QEMU | Real PC (Ryzen 5 5500) | Real PC (Intel i5-9500T) |
 | --- | :---: | :---: | :---: |
@@ -77,7 +77,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 ⁶ The desktop is drawn by Apple's real WindowServer, Dock and Finder, but they are partly **recompiled** (see below), the menu bar window sits off screen, Dock icons take a minute or more each to load, and the wallpaper is a still image: the dynamic one needs a GPU and a network. The "disk you attached was not readable" alert in the screenshot is the VM's blank test disk.
 
-⁷ HP ProDesk with an i5-9500T (UHD 630), 27.2.1 kernel, without `cpus=1`. It needs the loader fixes of [#45](https://github.com/summythq/anathema/pull/45) and stops at "Still waiting for root device": the stick has no root system yet, so nothing past the kernel has been tried there. How many cores came up is not read out yet.
+⁷ HP ProDesk 400 G5 Desktop Mini with an i5-9500T (UHD 630), 27.2.1 kernel. Intel bring-up and tests on this machine by [0xfel1x](https://github.com/0xfel1x). The loader needs the HP firmware fixes of [#45](https://github.com/summythq/anathema/pull/45) (no allocation after `exit_boot_services`, `cr0.wp` cleared before the kernel copy).
 
 ⁸ Same ProDesk, with the Tahoe 26.7.3 recovery on the stick and `cpus=1`. Its chipset USB controller (8086:a36d) needed a port map: without one AppleUSBXHCIPCI rejects every port and powers the controller off. With the map, the #31 SMC personalities left out and #29's xcp3.bin, the kernel mounts the recovery from the USB stick and launchd starts Apple's daemons. It also needed the entitlement shim of [#34](https://github.com/summythq/anathema/pull/34), IOSurface and the graphics kexts of the team's recovery collection, and the boot display's device path taken from the GOP (Pci(0x2,0x0), not QEMU's slot); then WindowServer draws and the recovery comes up.
 
@@ -356,7 +356,7 @@ Anathema contains no Apple code, firmware or images. macOS is licensed by Apple 
 
 ## Credits and license
 
-MIT, see `LICENSE`. QEMU's vmapple machine was the reference for what the platform looks like. The AES device model in `crates/anathema-rt/src/aesdev.rs` is our own implementation of that device's behaviour, not a copy of QEMU's code. Stela is a separate project and was looked at only for ideas. Anathema is not a fork of it.
+MIT, see `LICENSE`. The Intel real-hardware port (HP ProDesk 400 G5, i5-9500T: the HP firmware fixes in the loader, the USB port map, the boot display path taken from the GOP, Realtek Ethernet, the recovery with keyboard and mouse) is by [0xfel1x](https://github.com/0xfel1x). QEMU's vmapple machine was the reference for what the platform looks like. The AES device model in `crates/anathema-rt/src/aesdev.rs` is our own implementation of that device's behaviour, not a copy of QEMU's code. Stela is a separate project and was looked at only for ideas. Anathema is not a fork of it.
 
 <p align="center">
   <img src=".github/assets/emblem.png" alt="" width="96">
