@@ -1,14 +1,14 @@
 #!/bin/bash
 # build the three stubs anathema-xboot installs into the kernel:
-#   xcp.bin   commpage map stubs (tools/commpage_stub.c): .text.a at 0, .text.b at 0x100
-#   xcp2.bin  commpage enter + fixed locator hooks (tools/commpage_enter.c): .anxcave at 0, .anxcave2 at 0x40
-#   xcp3.bin  starts tmpfs and the fs compression kexts (tools/loadkexts.c): .anxcave at 0
+#   xcp.bin   commpage map stubs (tools/xcp/commpage_stub.c): .text.a at 0, .text.b at 0x100
+#   xcp2.bin  commpage enter + fixed locator hooks (tools/xcp/commpage_enter.c): .anxcave at 0, .anxcave2 at 0x40
+#   xcp3.bin  starts tmpfs and the fs compression kexts (tools/xcp/loadkexts.c): .anxcave at 0
 # the size limits are the ones the loader checks. works with apple clang or linux clang
-# (CC=...); needs python3 for tools/xcplink.py.
-# usage: tools/mkxcp.sh [OUTDIR]   (default crates/anathema-setup/assets)
+# (CC=...); needs python3 for tools/xcp/xcplink.py.
+# usage: tools/xcp/mkxcp.sh [OUTDIR]   (default crates/anathema-setup/assets)
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
-OUT=${1:-$HERE/../crates/anathema-setup/assets}
+OUT=${1:-$HERE/../../crates/anathema-setup/assets}
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 build() { # source, output, linker options

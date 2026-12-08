@@ -1,7 +1,7 @@
 #!/bin/bash
 # boot an EFI partition image (e.g. from anathema-esp) as a usb stick in qemu, then print the
 # kernel's debug buffer and the serial log. works on linux (OVMF) and macos (homebrew qemu edk2).
-# usage: tools/xrun_esp.sh esp.img     env: WAIT (seconds, default 60), QCPU, QMACH, QSMP
+# usage: tools/qemu/xrun_esp.sh esp.img     env: WAIT (seconds, default 60), QCPU, QMACH, QSMP
 set -e
 IMG=$1
 [ -f "$IMG" ] || { echo "usage: $0 esp.img" >&2; exit 2; }

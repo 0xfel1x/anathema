@@ -1,8 +1,8 @@
 #!/bin/bash
 # Run multiple QEMU disk boots in parallel using shared read-only snapshots/overlays.
 # usage:
-#   IMG=/tmp/full.img CPUS="Haswell EPYC Skylake-Client" WAIT=120 STOP_ON_PANIC=1 tools/run_parallel.sh
-#   IMG=/tmp/full.img REPEAT=4 QCPU=Haswell WAIT=120 tools/run_parallel.sh
+#   IMG=/tmp/full.img CPUS="Haswell EPYC Skylake-Client" WAIT=120 STOP_ON_PANIC=1 tools/qemu/run_parallel.sh
+#   IMG=/tmp/full.img REPEAT=4 QCPU=Haswell WAIT=120 tools/qemu/run_parallel.sh
 set -e
 
 HERE=$(cd "$(dirname "$0")" && pwd)
