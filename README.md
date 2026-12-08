@@ -43,27 +43,27 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 **What is true today:** on an emulated PC (QEMU with KVM, Intel Haswell), Anathema boots the macOS 27.3 kernel from a USB stick, the real launchd and WindowServer come up, `loginwindow` logs the test user in on its own, and a **macOS 27 desktop draws**: a wallpaper, the Dock, Finder and a TextEdit window. That is the first time a macOS 27 desktop has appeared on this project, and it is rough.
 
-**What is not true yet:** it is not a usable desktop, and **nothing from 27.3 has been tried on a real PC**. The last real-hardware test (a Ryzen 5 5500, on 27.2) got the kernel and most daemons up, but not WindowServer. The newer fixes have not been run there.
+**What is not true yet:** it is not a usable desktop, and **nothing from 27.3 has been tried on a real PC**. The last real-hardware test (a Ryzen 5 5500, on 27.2) got the kernel and most daemons up, but not WindowServer. The newer fixes have not been run there. An Intel PC (i5-9500T) starts the 27.2 kernel, with no root system tried on it yet.
 
-| | QEMU | Real PC (Ryzen 5 5500) |
-| --- | :---: | :---: |
-| Own UEFI loader starts the macOS 27 kernel | ✅ 27.3 | ✅ 27.2 |
-| Our kext collection (storage, USB, APFS, ...) | ✅ | ✅ |
-| launchd, dyld and most of Apple's daemons | ✅ | ✅ |
-| Apple's recovery environment | ✅ | 🟡 |
-| WindowServer | ✅ | ❌ |
-| `loginwindow` and automatic login | ✅ | ❌ |
-| Desktop: wallpaper, Dock, Finder | 🟡⁶ | ❌ |
-| Menu bar | ❌⁶ | ❌ |
-| Keyboard and mouse in recovery | ✅¹ | ❌ |
-| Recovery main menu | ✅¹ | ❌ |
-| Installer | ✅¹ | ❌ |
-| Ethernet (QEMU `virtio-net`) | ✅³ | ❌ |
-| Audio (QEMU `virtio-sound`) | ✅⁴ | ❌ |
-| Sleep | ❌ | ❌ |
-| GPU acceleration | ❌⁵ | ❌ |
-| Wi-Fi, Bluetooth | ➖⁵ | ❌ |
-| AMD multi-core | ✅² | ❌ |
+| | QEMU | Real PC (Ryzen 5 5500) | Real PC (Intel i5-9500T) |
+| --- | :---: | :---: | :---: |
+| Own UEFI loader starts the macOS 27 kernel | ✅ 27.3 | ✅ 27.2 | ✅ 27.2⁷ |
+| Our kext collection (storage, USB, APFS, ...) | ✅ | ✅ | ❌ |
+| launchd, dyld and most of Apple's daemons | ✅ | ✅ | ❌ |
+| Apple's recovery environment | ✅ | 🟡 | ❌ |
+| WindowServer | ✅ | ❌ | ❌ |
+| `loginwindow` and automatic login | ✅ | ❌ | ❌ |
+| Desktop: wallpaper, Dock, Finder | 🟡⁶ | ❌ | ❌ |
+| Menu bar | ❌⁶ | ❌ | ❌ |
+| Keyboard and mouse in recovery | ✅¹ | ❌ | ❌ |
+| Recovery main menu | ✅¹ | ❌ | ❌ |
+| Installer | ✅¹ | ❌ | ❌ |
+| Ethernet (QEMU `virtio-net`) | ✅³ | ❌ | ❌ |
+| Audio (QEMU `virtio-sound`) | ✅⁴ | ❌ | ❌ |
+| Sleep | ❌ | ❌ | ❌ |
+| GPU acceleration | ❌⁵ | ❌ | ❌ |
+| Wi-Fi, Bluetooth | ➖⁵ | ❌ | ❌ |
+| AMD multi-core | ✅² | ❌ | ➖ |
 
 <sub>✅ works · 🟡 partly · ❌ not yet · ➖ not possible there · ¹ needs boot-arg `dk=0x8001` (DriverKit HID) and the QEMU setup in [docs/notes-windowserver.md](docs/notes-windowserver.md)</sub>
 
@@ -76,6 +76,8 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 ⁵ Not possible in QEMU: it has no Wi-Fi device and no Bluetooth controller to emulate, and none of its graphics devices has a macOS GPU driver. Everything is drawn in software.
 
 ⁶ The desktop is drawn by Apple's real WindowServer, Dock and Finder, but they are partly **recompiled** (see below), the menu bar window sits off screen, Dock icons take a minute or more each to load, and the wallpaper is a still image: the dynamic one needs a GPU and a network. The "disk you attached was not readable" alert in the screenshot is the VM's blank test disk.
+
+⁷ HP ProDesk with an i5-9500T (UHD 630), 27.2.1 kernel, without `cpus=1`. It needs the loader fixes of [#45](https://github.com/summythq/anathema/pull/45) and stops at "Still waiting for root device": the stick has no root system yet, so nothing past the kernel has been tried there. How many cores came up is not read out yet.
 
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.

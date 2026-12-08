@@ -428,41 +428,55 @@ pub fn patch_jmp_rel32(
     true
 }
 
-/// Relocates the `xcp2.bin` placeholder with `cp_store_va`.
-pub fn prepare_commpage_enter_blob(blob: &[u8], cp_store_va: u64) -> Option<Vec<u8>> {
-    if cp_store_va == 0 || blob.len() < 0x40 || blob.len() > 0x3c0 {
-        return None;
-    }
-    let mut code = blob.to_vec();
-    let ph = 0x1122_3344_5566_7788u64.to_le_bytes();
-    let mut i = 0;
-    while i + 8 <= code.len() {
-        if code[i..i + 8] == ph {
-            code[i..i + 8].copy_from_slice(&cp_store_va.to_le_bytes());
-            i += 8;
-        } else {
-            i += 1;
-        }
-    }
-    Some(code)
-}
+/// The placeholder in `xcp2.bin` that becomes the commpage store address.
+pub const COMMPAGE_ENTER_PLACEHOLDER: u64 = 0x1122_3344_5566_7788;
+/// The placeholder in `xcp3.bin` that becomes the sandbox stand-in's table address.
+pub const LOADKEXTS_PLACEHOLDER: u64 = 0xaabb_ccdd_eeff_1122;
 
-/// Relocates the `xcp3.bin` placeholder with `sbx_va`.
-pub fn prepare_loadkexts_blob(blob: &[u8], cp_store_va: u64, sbx_va: u64) -> Option<Vec<u8>> {
-    if cp_store_va == 0 || blob.len() < 0x40 || blob.len() > 0x700 {
-        return None;
-    }
-    let mut buf = blob.to_vec();
-    let ph = 0xaabb_ccdd_eeff_1122u64.to_le_bytes();
+/// Replaces every 8-byte little-endian `placeholder` in `buf` with `value`, in place. It does not
+/// allocate: the loader runs it after exit_boot_services, when there is no allocator any more.
+pub fn relocate_placeholder(buf: &mut [u8], placeholder: u64, value: u64) {
+    let ph = placeholder.to_le_bytes();
     let mut i = 0;
     while i + 8 <= buf.len() {
         if buf[i..i + 8] == ph {
-            buf[i..i + 8].copy_from_slice(&sbx_va.to_le_bytes());
+            buf[i..i + 8].copy_from_slice(&value.to_le_bytes());
             i += 8;
         } else {
             i += 1;
         }
     }
+}
+
+/// Whether an `xcp2.bin` of `len` bytes can be installed with this commpage store address.
+pub fn commpage_enter_blob_fits(len: usize, cp_store_va: u64) -> bool {
+    cp_store_va != 0 && (0x40..=0x3c0).contains(&len)
+}
+
+/// Whether an `xcp3.bin` of `len` bytes can be installed with this commpage store address.
+pub fn loadkexts_blob_fits(len: usize, cp_store_va: u64) -> bool {
+    cp_store_va != 0 && (0x40..=0x700).contains(&len)
+}
+
+/// Relocates the `xcp2.bin` placeholder with `cp_store_va` into a new buffer (for tools and tests;
+/// the loader relocates in place with `relocate_placeholder`).
+pub fn prepare_commpage_enter_blob(blob: &[u8], cp_store_va: u64) -> Option<Vec<u8>> {
+    if !commpage_enter_blob_fits(blob.len(), cp_store_va) {
+        return None;
+    }
+    let mut code = blob.to_vec();
+    relocate_placeholder(&mut code, COMMPAGE_ENTER_PLACEHOLDER, cp_store_va);
+    Some(code)
+}
+
+/// Relocates the `xcp3.bin` placeholder with `sbx_va` into a new buffer (for tools and tests; the
+/// loader relocates in place with `relocate_placeholder`).
+pub fn prepare_loadkexts_blob(blob: &[u8], cp_store_va: u64, sbx_va: u64) -> Option<Vec<u8>> {
+    if !loadkexts_blob_fits(blob.len(), cp_store_va) {
+        return None;
+    }
+    let mut buf = blob.to_vec();
+    relocate_placeholder(&mut buf, LOADKEXTS_PLACEHOLDER, sbx_va);
     Some(buf)
 }
 
@@ -515,11 +529,20 @@ pub fn relocate_marker_cave(
     fb_stride: u64,
     log_pa: u64,
 ) -> Option<Vec<u8>> {
-    let clen = raw_cave.len();
-    if clen > 160 {
-        return None;
-    }
     let mut buf = raw_cave.to_vec();
+    relocate_marker_cave_in_place(&mut buf, fb_base, fb_stride, log_pa).then_some(buf)
+}
+
+/// The largest marker cave `relocate_marker_cave_in_place` takes.
+pub const MARKER_CAVE_MAX: usize = 160;
+
+/// `relocate_marker_cave` without allocating, for the loader after exit_boot_services: relocates
+/// `buf` where it is. False (and `buf` untouched) if it is longer than `MARKER_CAVE_MAX`.
+pub fn relocate_marker_cave_in_place(buf: &mut [u8], fb_base: u64, fb_stride: u64, log_pa: u64) -> bool {
+    let clen = buf.len();
+    if clen > MARKER_CAVE_MAX {
+        return false;
+    }
     let mut i = 0;
     while i + 4 <= clen {
         let v4 = u32::from_le_bytes([buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]);
@@ -560,5 +583,5 @@ pub fn relocate_marker_cave(
         }
         i += 1;
     }
-    Some(buf)
+    true
 }
