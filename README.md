@@ -61,7 +61,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 | Ethernet (QEMU `virtio-net`) | ✅³ | ❌ | ✅¹¹ |
 | Audio (QEMU `virtio-sound`) | ✅⁴ | ❌ | ❌ |
 | Sleep | ❌ | ❌ | ❌ |
-| GPU acceleration | ❌⁵ | ❌ | ❌ |
+| GPU acceleration | ❌⁵ | ❌ | 🟡¹² |
 | Wi-Fi, Bluetooth | ➖⁵ | ❌ | ❌ |
 | AMD multi-core | ✅² | ❌ | ➖¹⁰ |
 
@@ -86,6 +86,8 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 ¹⁰ Intel, so this row does not apply. Without `cpus=1` the recovery runs on all six cores: `sysctl hw.ncpu` answers 6.
 
 ¹¹ Onboard Realtek RTL8111 (the ProDesk 400 G5 has no Intel I219) with Mieze's GPLv2 RealtekRTL8111, built by `tools/m27/kext/thirdparty-net/build.sh`, plus IONetworkingFamily with the entitlement shim. The recovery gets an address by DHCP and reaches the internet (`ping 1.1.1.1`).
+
+¹² Apple's own Intel framebuffer (AppleIntelCFLGraphicsFramebuffer from the Tahoe KDK, UHD 630 `8086:3e92`) drives the DisplayPort monitor: `AAPL,ig-platform-id` 0x3E9B0007 on the GOP's PCI path, 1536 MB VRAM, 3 framebuffers. No Metal yet (the recovery has no Intel GPU driver bundles), so WindowServer still draws in software, with red and blue swapped.
 
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.
