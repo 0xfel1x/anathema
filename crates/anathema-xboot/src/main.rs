@@ -1270,7 +1270,9 @@ mod uefi_app {
             let empty: &[Patch] = &[];
             let lists: [&[Patch]; 8] = [
                 EARLY_VM_PATCHES,
-                AMFI_STANDIN_PATCHES,
+                // the AMFI stand-in kernel patches (m27, for the macOS 27 userspace) are left out: with the Tahoe
+                // recovery on an HP ProDesk, analyticsd's IOServiceOpen panicked in setProperty with them on
+                empty,
                 if want_csr_internal { CSR_INTERNAL_PATCHES } else { empty },
                 KEXTD_BUSY_PATCHES,
                 NECP_PATCHES,
