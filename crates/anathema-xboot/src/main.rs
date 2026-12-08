@@ -1270,9 +1270,7 @@ mod uefi_app {
             let empty: &[Patch] = &[];
             let lists: [&[Patch]; 8] = [
                 EARLY_VM_PATCHES,
-                // the AMFI stand-in kernel patches (m27, for the macOS 27 userspace) are left out: with the Tahoe
-                // recovery on an HP ProDesk, analyticsd's IOServiceOpen panicked in setProperty with them on
-                empty,
+                AMFI_STANDIN_PATCHES,
                 if want_csr_internal { CSR_INTERNAL_PATCHES } else { empty },
                 KEXTD_BUSY_PATCHES,
                 NECP_PATCHES,
@@ -1281,6 +1279,15 @@ mod uefi_app {
                 if want_amd_patch { AMD_PATCHES } else { empty },
             ];
             for pt in lists.iter().flat_map(|l| l.iter()) {
+                // HP ProDesk: the two platform uuid patches of AMFI_STANDIN_PATCHES (generatePlatformUUID and
+                // StartIOKitMatching) are left out. with them analyticsd's IOServiceOpen panicked in
+                // IORegistryEntry::setProperty; without csrctl from the same list notifyd crash-loops
+                if pt.va == 0xffff_ff80_00a3_5b65 || pt.va == 0xffff_ff80_009d_42a9 {
+                    com1("anathema-xboot: patch left out (prodesk): ");
+                    com1(pt.why);
+                    com1("\n");
+                    continue;
+                }
                 let dst = core::slice::from_raw_parts_mut((pt.va - KBASE) as *mut u8, pt.expect.len());
                 match apply_patch_in_buf(dst, pt.va, pt) {
                     PatchOutcome::Applied => {
