@@ -55,7 +55,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 | `loginwindow` and automatic login | ✅ | ❌ | ❌ |
 | Desktop: wallpaper, Dock, Finder | 🟡⁶ | ❌ | ❌ |
 | Menu bar | ❌⁶ | ❌ | ❌ |
-| Keyboard and mouse in recovery | ✅¹ | ❌ | 🟡⁹ |
+| Keyboard and mouse in recovery | ✅¹ | ❌ | ✅⁹ |
 | Recovery main menu | ✅¹ | ❌ | ✅⁹ |
 | Installer | ✅¹ | ❌ | ❌ |
 | Ethernet (QEMU `virtio-net`) | ✅³ | ❌ | ❌ |
@@ -63,7 +63,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 | Sleep | ❌ | ❌ | ❌ |
 | GPU acceleration | ❌⁵ | ❌ | ❌ |
 | Wi-Fi, Bluetooth | ➖⁵ | ❌ | ❌ |
-| AMD multi-core | ✅² | ❌ | ➖ |
+| AMD multi-core | ✅² | ❌ | ➖¹⁰ |
 
 <sub>✅ works · 🟡 partly · ❌ not yet · ➖ not possible there · ¹ needs boot-arg `dk=0x8001` (DriverKit HID) and the QEMU setup in [docs/notes-windowserver.md](docs/notes-windowserver.md)</sub>
 
@@ -81,7 +81,9 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 ⁸ Same ProDesk, with the Tahoe 26.7.3 recovery on the stick and `cpus=1`. Its chipset USB controller (8086:a36d) needed a port map: without one AppleUSBXHCIPCI rejects every port and powers the controller off. With the map, the #31 SMC personalities left out and #29's xcp3.bin, the kernel mounts the recovery from the USB stick and launchd starts Apple's daemons. It also needed the entitlement shim of [#34](https://github.com/summythq/anathema/pull/34), IOSurface and the graphics kexts of the team's recovery collection, and the boot display's device path taken from the GOP (Pci(0x2,0x0), not QEMU's slot); then WindowServer draws and the recovery comes up.
 
-⁹ USB keyboard works once IOUSBHostHIDDevice and IOHIDEventDriver are in the collection without `IOMatchDefer` (as in [#47](https://github.com/summythq/anathema/pull/47)); the language chooser, the main menu and Disk Utility can be used with it. A wireless USB mouse is not recognized yet.
+⁹ USB keyboard works once IOUSBHostHIDDevice and IOHIDEventDriver are in the collection without `IOMatchDefer` (as in [#47](https://github.com/summythq/anathema/pull/47)); the language chooser, the main menu and Disk Utility can be used with it. Mice need the SafeBoot twins (IOUSBHostHIDDeviceSafeBoot, IOHIDEventDriverSafeBoot) as well: IOUSBHostHIDDevice alone only matches boot keyboards. With them a Razer wireless dongle works too.
+
+¹⁰ Intel, so this row does not apply. Without `cpus=1` the recovery runs on all six cores: `sysctl hw.ncpu` answers 6.
 
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.
