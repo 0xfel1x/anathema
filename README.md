@@ -49,14 +49,14 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 | --- | :---: | :---: | :---: |
 | Own UEFI loader starts the macOS 27 kernel | ✅ 27.3 | ✅ 27.2 | ✅ 27.2⁷ |
 | Our kext collection (storage, USB, APFS, ...) | ✅ | ✅ | ✅⁸ |
-| launchd, dyld and most of Apple's daemons | ✅ | ✅ | 🟡⁸ |
-| Apple's recovery environment | ✅ | 🟡 | ❌ |
+| launchd, dyld and most of Apple's daemons | ✅ | ✅ | ✅⁸ |
+| Apple's recovery environment | ✅ | 🟡 | ✅⁸ |
 | WindowServer | ✅ | ❌ | ❌ |
 | `loginwindow` and automatic login | ✅ | ❌ | ❌ |
 | Desktop: wallpaper, Dock, Finder | 🟡⁶ | ❌ | ❌ |
 | Menu bar | ❌⁶ | ❌ | ❌ |
-| Keyboard and mouse in recovery | ✅¹ | ❌ | ❌ |
-| Recovery main menu | ✅¹ | ❌ | ❌ |
+| Keyboard and mouse in recovery | ✅¹ | ❌ | 🟡⁹ |
+| Recovery main menu | ✅¹ | ❌ | ✅⁹ |
 | Installer | ✅¹ | ❌ | ❌ |
 | Ethernet (QEMU `virtio-net`) | ✅³ | ❌ | ❌ |
 | Audio (QEMU `virtio-sound`) | ✅⁴ | ❌ | ❌ |
@@ -79,7 +79,9 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 ⁷ HP ProDesk with an i5-9500T (UHD 630), 27.2.1 kernel, without `cpus=1`. It needs the loader fixes of [#45](https://github.com/summythq/anathema/pull/45) and stops at "Still waiting for root device": the stick has no root system yet, so nothing past the kernel has been tried there. How many cores came up is not read out yet.
 
-⁸ Same ProDesk, with the Tahoe 26.7.3 recovery on the stick and `cpus=1`. Its chipset USB controller (8086:a36d) needed a port map: without one AppleUSBXHCIPCI rejects every port and powers the controller off. With the map, the #31 SMC personalities left out and #29's xcp3.bin, the kernel mounts the recovery from the USB stick and launchd starts Apple's daemons. The recovery UI has not come up yet.
+⁸ Same ProDesk, with the Tahoe 26.7.3 recovery on the stick and `cpus=1`. Its chipset USB controller (8086:a36d) needed a port map: without one AppleUSBXHCIPCI rejects every port and powers the controller off. With the map, the #31 SMC personalities left out and #29's xcp3.bin, the kernel mounts the recovery from the USB stick and launchd starts Apple's daemons. It also needed the entitlement shim of [#34](https://github.com/summythq/anathema/pull/34), IOSurface and the graphics kexts of the team's recovery collection, and the boot display's device path taken from the GOP (Pci(0x2,0x0), not QEMU's slot); then WindowServer draws and the recovery comes up.
+
+⁹ USB keyboard works once IOUSBHostHIDDevice and IOHIDEventDriver are in the collection without `IOMatchDefer` (as in [#47](https://github.com/summythq/anathema/pull/47)); the language chooser, the main menu and Disk Utility can be used with it. A wireless USB mouse is not recognized yet.
 
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.
