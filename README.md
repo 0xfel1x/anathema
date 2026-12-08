@@ -58,7 +58,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 | Keyboard and mouse in recovery | ✅¹ | ❌ | ✅⁹ |
 | Recovery main menu | ✅¹ | ❌ | ✅⁹ |
 | Installer | ✅¹ | ❌ | ❌ |
-| Ethernet (QEMU `virtio-net`) | ✅³ | ❌ | ❌ |
+| Ethernet (QEMU `virtio-net`) | ✅³ | ❌ | ✅¹¹ |
 | Audio (QEMU `virtio-sound`) | ✅⁴ | ❌ | ❌ |
 | Sleep | ❌ | ❌ | ❌ |
 | GPU acceleration | ❌⁵ | ❌ | ❌ |
@@ -84,6 +84,8 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 ⁹ USB keyboard works once IOUSBHostHIDDevice and IOHIDEventDriver are in the collection without `IOMatchDefer` (as in [#47](https://github.com/summythq/anathema/pull/47)); the language chooser, the main menu and Disk Utility can be used with it. Mice need the SafeBoot twins (IOUSBHostHIDDeviceSafeBoot, IOHIDEventDriverSafeBoot) as well: IOUSBHostHIDDevice alone only matches boot keyboards. With them a Razer wireless dongle works too.
 
 ¹⁰ Intel, so this row does not apply. Without `cpus=1` the recovery runs on all six cores: `sysctl hw.ncpu` answers 6.
+
+¹¹ Onboard Realtek RTL8111 (the ProDesk 400 G5 has no Intel I219) with Mieze's GPLv2 RealtekRTL8111, built by `tools/m27/kext/thirdparty-net/build.sh`, plus IONetworkingFamily with the entitlement shim. The recovery gets an address by DHCP and reaches the internet (`ping 1.1.1.1`).
 
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.
