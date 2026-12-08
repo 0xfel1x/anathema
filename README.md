@@ -48,8 +48,8 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 | | QEMU | Real PC (Ryzen 5 5500) | Real PC (Intel i5-9500T) |
 | --- | :---: | :---: | :---: |
 | Own UEFI loader starts the macOS 27 kernel | ✅ 27.3 | ✅ 27.2 | ✅ 27.2⁷ |
-| Our kext collection (storage, USB, APFS, ...) | ✅ | ✅ | ❌ |
-| launchd, dyld and most of Apple's daemons | ✅ | ✅ | ❌ |
+| Our kext collection (storage, USB, APFS, ...) | ✅ | ✅ | ✅⁸ |
+| launchd, dyld and most of Apple's daemons | ✅ | ✅ | 🟡⁸ |
 | Apple's recovery environment | ✅ | 🟡 | ❌ |
 | WindowServer | ✅ | ❌ | ❌ |
 | `loginwindow` and automatic login | ✅ | ❌ | ❌ |
@@ -78,6 +78,8 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 ⁶ The desktop is drawn by Apple's real WindowServer, Dock and Finder, but they are partly **recompiled** (see below), the menu bar window sits off screen, Dock icons take a minute or more each to load, and the wallpaper is a still image: the dynamic one needs a GPU and a network. The "disk you attached was not readable" alert in the screenshot is the VM's blank test disk.
 
 ⁷ HP ProDesk with an i5-9500T (UHD 630), 27.2.1 kernel, without `cpus=1`. It needs the loader fixes of [#45](https://github.com/summythq/anathema/pull/45) and stops at "Still waiting for root device": the stick has no root system yet, so nothing past the kernel has been tried there. How many cores came up is not read out yet.
+
+⁸ Same ProDesk, with the Tahoe 26.7.3 recovery on the stick and `cpus=1`. Its chipset USB controller (8086:a36d) needed a port map: without one AppleUSBXHCIPCI rejects every port and powers the controller off. With the map, the #31 SMC personalities left out and #29's xcp3.bin, the kernel mounts the recovery from the USB stick and launchd starts Apple's daemons. The recovery UI has not come up yet.
 
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.
