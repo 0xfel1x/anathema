@@ -4,3 +4,6 @@ hw-corpus*.bin
 
 # macOS
 .DS_Store
+
+# tools/coffeelake build output (Apple files, never commit)
+/coffeelake-work
