@@ -823,9 +823,9 @@ mod uefi_app {
         );
         // \anathema\xskip: whitespace-separated kernel VAs (hex) of entries in the built-in patch lists to leave
         // out, or "none". without the file the build's default applies (XBOOT_DEFAULT_SKIP at build time; the
-        // prodesk default leaves out the two platform uuid patches of AMFI_STANDIN_PATCHES). read here, before
+        // coffee lake build once left out the two platform uuid patches of AMFI_STANDIN_PATCHES). read here, before
         // exit_boot_services, into a fixed array: the patch loop that uses it runs after boot services are gone.
-        // default "none": with the entitlement shim in the collection the whole AMFI list boots the prodesk's
+        // default "none": with the entitlement shim in the collection the whole AMFI list boots the coffee lake test machine's
         // recovery, and without the platform uuid pair opendirectoryd keeps failing its lookups
         let skip_text: String = fs
             .read(cstr16!("\\anathema\\xskip"))
@@ -1306,7 +1306,7 @@ mod uefi_app {
         }
         let copy_len = raw.len().min(mmap_cap as usize);
 
-        // real firmware (seen on an hp prodesk) can leave loaded images mapped read-only with cr0.wp on,
+        // real firmware (seen on a coffee lake hp desktop) can leave loaded images mapped read-only with cr0.wp on,
         // and the kernel load area can cover one of them. the firmware is gone now: allow the writes
         unsafe {
             let cr0: u64;
@@ -1375,7 +1375,7 @@ mod uefi_app {
             for pt in lists.iter().flat_map(|l| l.iter()) {
                 // \anathema\xskip (see above): patches from the built-in lists to leave out, for bisecting on a stick
                 if skip_vas[..skip_n].contains(&pt.va) {
-                    com1("anathema-xboot: patch left out (prodesk): ");
+                    com1("anathema-xboot: patch left out (xskip): ");
                     com1(pt.why);
                     com1("\n");
                     continue;
