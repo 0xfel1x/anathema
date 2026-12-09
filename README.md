@@ -43,7 +43,9 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 **What is true today:** on an emulated PC (QEMU with KVM, Intel Haswell), Anathema boots the macOS 27.3 kernel from a USB stick, the real launchd and WindowServer come up, `loginwindow` logs the test user in on its own, and a **macOS 27 desktop draws**: a wallpaper, the Dock, Finder and a TextEdit window. That is the first time a macOS 27 desktop has appeared on this project, and it is rough.
 
-**What is not true yet:** it is not a usable desktop, and **nothing from 27.3 has been tried on a real PC**. The last real-hardware test (a Ryzen 5 5500, on 27.2) got the kernel and most daemons up, but not WindowServer. The newer fixes have not been run there. An Intel PC, an HP ProDesk 400 G5 with an i5-9500T ([0xfel1x](https://github.com/0xfel1x)), runs the Tahoe recovery on the 27.2 kernel from a USB stick, with keyboard, mouse, Ethernet and all six cores.
+**What is not true yet:** it is not a usable desktop, and **nothing from 27.3 has been tried on a real PC**. The last real-hardware test (a Ryzen 5 5500, on 27.2) got the kernel and most daemons up, but not WindowServer. The newer fixes have not been run there. An Intel PC, an HP ProDesk 400 G5 with an i5-9500T ([0xfel1x](https://github.com/0xfel1x)), runs the Tahoe recovery on the 27.2 kernel from a USB stick, with keyboard, mouse, Ethernet, all six cores and Metal on its UHD 630 ([`tools/coffeelake`](tools/coffeelake/README.md) builds the stick).
+
+**Why Intel is the easier PC:** every Intel Mac had an Intel CPU, so Apple's x86 kernel and drivers expect one. On Intel the kernel needs none of the AMD CPU patches, Apple's own Intel USB driver runs the chipset's controller, and the Mac mini 2018 has a UHD 630 too, so Apple's Metal driver runs it. On AMD the kernel needs patches for Intel-only CPU registers and CPUID leaves, Ryzen graphics has no macOS driver, and the chipset has no Apple driver of its own.
 
 | | QEMU | Real PC (Ryzen 5 5500) | Real PC (Intel i5-9500T) |
 | --- | :---: | :---: | :---: |
@@ -63,7 +65,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 | Sleep | ❌ | ❌ | ❌ |
 | GPU acceleration | ❌⁵ | ❌ | ✅¹² |
 | Wi-Fi, Bluetooth | ➖⁵ | ❌ | ❌ |
-| AMD multi-core | ✅² | ❌ | ➖¹⁰ |
+| Multi-core | ✅² | ❌ | ✅¹⁰ |
 
 <sub>✅ works · 🟡 partly · ❌ not yet · ➖ not possible there · ¹ needs boot-arg `dk=0x8001` (DriverKit HID) and the QEMU setup in [docs/notes-windowserver.md](docs/notes-windowserver.md)</sub>
 
@@ -83,7 +85,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 ⁹ USB keyboard works once IOUSBHostHIDDevice and IOHIDEventDriver are in the collection without `IOMatchDefer` (as in [#47](https://github.com/summythq/anathema/pull/47)); the language chooser, the main menu and Disk Utility can be used with it. Mice need the SafeBoot twins (IOUSBHostHIDDeviceSafeBoot, IOHIDEventDriverSafeBoot) as well: IOUSBHostHIDDevice alone only matches boot keyboards. With them a Razer wireless dongle works too.
 
-¹⁰ Intel, so this row does not apply. Without `cpus=1` the recovery runs on all six cores: `sysctl hw.ncpu` answers 6.
+¹⁰ All six cores, without `cpus=1` and without any of the AMD CPU patches: `sysctl hw.ncpu` answers 6.
 
 ¹¹ Onboard Realtek RTL8111 (the ProDesk 400 G5 has no Intel I219) with Mieze's GPLv2 RealtekRTL8111, built by `tools/m27/kext/thirdparty-net/build.sh`, plus IONetworkingFamily with the entitlement shim. The recovery gets an address by DHCP and reaches the internet (`ping 1.1.1.1`).
 
