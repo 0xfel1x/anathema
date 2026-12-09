@@ -3,7 +3,7 @@
 #   EFI/BOOT/BOOTX64.EFI  anathema-xboot from this checkout
 #   anathema/xkernel      the 27.2.1 (26B131) kernel from its KDK
 #   anathema/xkc.bin      step 2
-#   anathema/xcp.bin, xcp2.bin  commpage stubs (tools/mkxcp.sh)
+#   anathema/xcp.bin, xcp2.bin  commpage stubs (tools/xcp/mkxcp.sh)
 #   anathema/xcp3.bin     tools/loadkexts.c of the m27 branch at 5d9ac65 (tmpfs, fs compression kexts, the Sandbox and
 #                         Quarantine stand-ins, the sandbox sentinel sysctl), before that branch moved to 27.3 offsets
 #   anathema/xargs.txt    boot-args (esp/xargs.txt): -disablegfxfirmware picks the Intel driver's host scheduler, not
@@ -22,7 +22,7 @@ cp "$REPO/target/x86_64-unknown-uefi/release/anathema-xboot.efi" "$E/EFI/BOOT/BO
 cp "$KERNEL" "$E/anathema/xkernel"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/tools" "$T/out"
-cp "$REPO"/tools/{mkxcp.sh,xcplink.py,commpage_stub.c,commpage_enter.c} "$T/tools/"
+cp "$REPO"/tools/xcp/{mkxcp.sh,xcplink.py,commpage_stub.c,commpage_enter.c} "$T/tools/"
 git -C "$M27" show 5d9ac65:tools/loadkexts.c > "$T/tools/loadkexts.c" || die "$M27 has no commit 5d9ac65"
 "$T/tools/mkxcp.sh" "$T/out" > /dev/null
 cp "$T/out/xcp.bin" "$T/out/xcp2.bin" "$T/out/xcp3.bin" "$E/anathema/"
