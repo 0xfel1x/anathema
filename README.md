@@ -61,7 +61,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 | Ethernet (QEMU `virtio-net`) | ✅³ | ❌ | ✅¹¹ |
 | Audio (QEMU `virtio-sound`) | ✅⁴ | ❌ | ❌ |
 | Sleep | ❌ | ❌ | ❌ |
-| GPU acceleration | ❌⁵ | ❌ | 🟡¹² |
+| GPU acceleration | ❌⁵ | ❌ | ✅¹² |
 | Wi-Fi, Bluetooth | ➖⁵ | ❌ | ❌ |
 | AMD multi-core | ✅² | ❌ | ➖¹⁰ |
 
@@ -87,7 +87,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 ¹¹ Onboard Realtek RTL8111 (the ProDesk 400 G5 has no Intel I219) with Mieze's GPLv2 RealtekRTL8111, built by `tools/m27/kext/thirdparty-net/build.sh`, plus IONetworkingFamily with the entitlement shim. The recovery gets an address by DHCP and reaches the internet (`ping 1.1.1.1`).
 
-¹² Apple's own Intel framebuffer (AppleIntelCFLGraphicsFramebuffer from the Tahoe KDK, UHD 630 `8086:3e92`) drives the DisplayPort monitor: `AAPL,ig-platform-id` 0x3E9B0007 on the GOP's PCI path, 1536 MB VRAM, 3 framebuffers. No Metal yet (the recovery has no Intel GPU driver bundles), so WindowServer still draws in software, with red and blue swapped.
+¹² Metal on the UHD 630 (`8086:3e92`) in the recovery. Apple's Intel framebuffer (AppleIntelCFLGraphicsFramebuffer, `AAPL,ig-platform-id` 0x3E9B0007 on the GOP's PCI path) and accelerator (AppleIntelKBLGraphics) come from the Tahoe KDK; boot-arg `-disablegfxfirmware` selects the host scheduler instead of the GuC firmware. The Tahoe recovery ships no Intel GPU user-space drivers, so the stick gets the full Tahoe x86_64h shared cache and the GPU bundles from Apple's installer. WindowServer composites with Metal through IOPresentment, with correct colors. That needs IOAcceleratorFamily2 with the entitlement shim (`copyClientEntitlement` answers yes): otherwise a display pipe takes only one client and IOPresentment cannot create one. This relaxes both entitlement checks in IOAcceleratorFamily2. A Metal blit and a compute kernel run and complete in milliseconds. The first compile of some shaders takes 7 to 9 s and stalls a window once per boot, because the recovery keeps no shader cache.
 
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.
