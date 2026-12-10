@@ -46,6 +46,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 **What is not true yet:** it is not a usable desktop, and **nothing from 27.3 has been tried on a real PC**. The last real-hardware test (a Ryzen 5 5500, on 27.2) got the kernel and most daemons up, but not WindowServer. The newer fixes have not been run there. An Intel PC, an HP ProDesk 400 G5 with an i5-9500T ([0xfel1x](https://github.com/0xfel1x)), runs the Tahoe recovery on the 27.2 kernel from a USB stick, with keyboard, mouse, Ethernet, all six cores and Metal on its UHD 630 ([`tools/coffeelake`](tools/coffeelake/README.md) builds the stick).
 
 **Why Intel is the easier PC:** every Intel Mac had an Intel CPU, so Apple's x86 kernel and drivers expect one. On Intel the kernel needs none of the AMD CPU patches, Apple's own Intel USB driver runs the chipset's controller, and the Mac mini 2018 has a UHD 630 too, so Apple's Metal driver runs it. On AMD the kernel needs patches for Intel-only CPU registers and CPUID leaves, Ryzen graphics has no macOS driver, and the chipset has no Apple driver of its own.
+**What is not true yet:** it is not a usable desktop, and **nothing from 27.3 has been tried on a real PC**. The last real-hardware test (a Ryzen 5 5500 with an RTX 3050, on 27.2) now gets the kernel, the full userspace and `loginwindow` up, and **WindowServer starts** on the NVIDIA framebuffer (NullMoth's driver, `nvaccel=0`): it runs about 90 seconds, then exits before a desktop draws. 27.3 has not been tried there yet. An Intel PC (i5-9500T) starts the 27.2 kernel, with no root system tried on it yet.
 
 | | QEMU | Real PC (Ryzen 5 5500) | Real PC (Intel i5-9500T) |
 | --- | :---: | :---: | :---: |
@@ -55,6 +56,11 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 | Apple's recovery environment | ✅ | 🟡 | ✅⁸ |
 | WindowServer | ✅ | ❌ | ✅⁸ |
 | `loginwindow` and automatic login | ✅ | ❌ | ❌ |
+| Our kext collection (storage, USB, APFS, ...) | ✅ | ✅ | ❌ |
+| launchd, dyld and most of Apple's daemons | ✅ | ✅ | ❌ |
+| Apple's recovery environment | ✅ | 🟡 | ❌ |
+| WindowServer | ✅ | 🟡⁸ | ❌ |
+| `loginwindow` and automatic login | ✅ | 🟡⁸ | ❌ |
 | Desktop: wallpaper, Dock, Finder | 🟡⁶ | ❌ | ❌ |
 | Menu bar | ❌⁶ | ❌ | ❌ |
 | Keyboard and mouse in recovery | ✅¹ | ❌ | ✅⁹ |
@@ -91,6 +97,8 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 ¹² Metal on the UHD 630 (`8086:3e92`) in the recovery. Apple's Intel framebuffer (AppleIntelCFLGraphicsFramebuffer, `AAPL,ig-platform-id` 0x3E9B0007 on the GOP's PCI path) and accelerator (AppleIntelKBLGraphics) come from the Tahoe KDK; boot-arg `-disablegfxfirmware` selects the host scheduler instead of the GuC firmware. The Tahoe recovery ships no Intel GPU user-space drivers, so the stick gets the full Tahoe x86_64h shared cache and the GPU bundles from Apple's installer. WindowServer composites with Metal through IOPresentment, with correct colors. That needs IOAcceleratorFamily2 with the entitlement shim (`copyClientEntitlement` answers yes): otherwise a display pipe takes only one client and IOPresentment cannot create one. This relaxes both entitlement checks in IOAcceleratorFamily2. A Metal blit and a compute kernel run and complete in milliseconds. The first compile of some shaders takes 7 to 9 s and stalls a window once per boot, because the recovery keeps no shader cache. These GPU changes are for the UHD 630 only. The stick is built by [`tools/coffeelake`](tools/coffeelake/README.md).
 
+⁸ Ryzen 5 5500 + RTX 3050 (Ampere), 27.2, with the `m27-userspace` root and NullMoth's NVIDIA framebuffer (`nvfb=1 nvaccel=0 nvfbheads=4`, Above 4G + Resizable BAR on). The full userspace comes up, `loginwindow` spawns, and WindowServer starts and runs about 90 s, then `exit(1)` before a desktop draws — it appears to give up just before the NVRM auto-go display handoff finishes (~100 s+). First WindowServer run on real hardware; no desktop there yet. `cpus=4` (untested here) and NVRM settle timing are the next things to try.
+
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.
 
@@ -109,7 +117,7 @@ Everything that rebuilds this root reads Apple's files from the Mac running it. 
 
 * **No menu bar.** Finder owns its menu windows, but WindowServer places the Menubar window at `y=-30` instead of `0`.
 * **Slow Dock.** Every icon request blocks for 50 to 70 seconds because the icon-services store is missing.
-* **Real hardware.** WindowServer did not start on the Ryzen test box on 27.2 (`posix_spawn` failed with `ENOENT`, suspected to be a userspace/kernel build mismatch, never confirmed). Nobody has tried 27.3 there yet.
+* **Real hardware.** On the Ryzen box (27.2) WindowServer now starts on NullMoth's NVIDIA framebuffer (`nvaccel=0`) and runs ~90 s, then `exit(1)` before a desktop — it looks like a race with the NVRM auto-go display handoff (~100 s+), which completes just after WindowServer gives up. `cpus=4` and NVRM settle timing are the next things to try. 27.3 not tried there yet.
 * **No GPU.** Software drawing only. The NVIDIA driver by NullMoth (RTX 20/30/40/50, separate noncommercial license) is being wired in for real hardware.
 
 ### Working
