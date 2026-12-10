@@ -43,7 +43,7 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 **What is true today:** on an emulated PC (QEMU with KVM, Intel Haswell), Anathema boots the macOS 27.3 kernel from a USB stick, the real launchd and WindowServer come up, `loginwindow` logs the test user in on its own, and a **macOS 27 desktop draws**: a wallpaper, the Dock, Finder and a TextEdit window. That is the first time a macOS 27 desktop has appeared on this project, and it is rough.
 
-**What is not true yet:** it is not a usable desktop, and **nothing from 27.3 has been tried on a real PC**. The last real-hardware test (a Ryzen 5 5500, on 27.2) got the kernel and most daemons up, but not WindowServer. The newer fixes have not been run there. An Intel PC (i5-9500T) starts the 27.2 kernel, with no root system tried on it yet.
+**What is not true yet:** it is not a usable desktop, and **nothing from 27.3 has been tried on a real PC**. The last real-hardware test (a Ryzen 5 5500 with an RTX 3050, on 27.2) now gets the kernel, the full userspace and `loginwindow` up, and **WindowServer starts** on the NVIDIA framebuffer (NullMoth's driver, `nvaccel=0`): it runs about 90 seconds, then exits before a desktop draws. 27.3 has not been tried there yet. An Intel PC (i5-9500T) starts the 27.2 kernel, with no root system tried on it yet.
 
 | | QEMU | Real PC (Ryzen 5 5500) | Real PC (Intel i5-9500T) |
 | --- | :---: | :---: | :---: |
@@ -51,8 +51,8 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 | Our kext collection (storage, USB, APFS, ...) | ✅ | ✅ | ❌ |
 | launchd, dyld and most of Apple's daemons | ✅ | ✅ | ❌ |
 | Apple's recovery environment | ✅ | 🟡 | ❌ |
-| WindowServer | ✅ | ❌ | ❌ |
-| `loginwindow` and automatic login | ✅ | ❌ | ❌ |
+| WindowServer | ✅ | 🟡⁸ | ❌ |
+| `loginwindow` and automatic login | ✅ | 🟡⁸ | ❌ |
 | Desktop: wallpaper, Dock, Finder | 🟡⁶ | ❌ | ❌ |
 | Menu bar | ❌⁶ | ❌ | ❌ |
 | Keyboard and mouse in recovery | ✅¹ | ❌ | ❌ |
@@ -79,6 +79,8 @@ The native path runs Apple's Intel (x86_64) kernel and userspace directly. **It 
 
 ⁷ HP ProDesk with an i5-9500T (UHD 630), 27.2.1 kernel, without `cpus=1`. It needs the loader fixes of [#45](https://github.com/summythq/anathema/pull/45) and stops at "Still waiting for root device": the stick has no root system yet, so nothing past the kernel has been tried there. How many cores came up is not read out yet.
 
+⁸ Ryzen 5 5500 + RTX 3050 (Ampere), 27.2, with the `m27-userspace` root and NullMoth's NVIDIA framebuffer (`nvfb=1 nvaccel=0 nvfbheads=4`, Above 4G + Resizable BAR on). The full userspace comes up, `loginwindow` spawns, and WindowServer starts and runs about 90 s, then `exit(1)` before a desktop draws — it appears to give up just before the NVRM auto-go display handoff finishes (~100 s+). First WindowServer run on real hardware; no desktop there yet. `cpus=4` (untested here) and NVRM settle timing are the next things to try.
+
 > [!WARNING]
 > **Anathema is still in development.** Do not expect it to work.
 
@@ -97,7 +99,7 @@ Everything that rebuilds this root reads Apple's files from the Mac running it. 
 
 * **No menu bar.** Finder owns its menu windows, but WindowServer places the Menubar window at `y=-30` instead of `0`.
 * **Slow Dock.** Every icon request blocks for 50 to 70 seconds because the icon-services store is missing.
-* **Real hardware.** WindowServer did not start on the Ryzen test box on 27.2 (`posix_spawn` failed with `ENOENT`, suspected to be a userspace/kernel build mismatch, never confirmed). Nobody has tried 27.3 there yet.
+* **Real hardware.** On the Ryzen box (27.2) WindowServer now starts on NullMoth's NVIDIA framebuffer (`nvaccel=0`) and runs ~90 s, then `exit(1)` before a desktop — it looks like a race with the NVRM auto-go display handoff (~100 s+), which completes just after WindowServer gives up. `cpus=4` and NVRM settle timing are the next things to try. 27.3 not tried there yet.
 * **No GPU.** Software drawing only. The NVIDIA driver by NullMoth (RTX 20/30/40/50, separate noncommercial license) is being wired in for real hardware.
 
 ### Working
